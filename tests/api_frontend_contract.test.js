@@ -10,4 +10,13 @@ test("frontend uses the injected API capability without an isApp branch", functi
   assert.match(source, /KegeApi\s*&&\s*typeof\s+window\.KegeApi\.handle/);
   assert.match(source, /api\("\/api\/settings",\s*null,\s*"GET"\)/);
   assert.match(source, /api\("\/api\/settings",\s*\{campus:[^}]+\},\s*"POST"\)/);
+  assert.match(source, /touchstart/);
+  assert.match(source, /dayCount = 7/);
+  assert.match(source, /for \(let unit = 0; unit < state\.data\.unit_count; unit\+\+\)/);
+  assert.match(source, /scrollLeft \+ grid\.clientWidth < grid\.scrollWidth/);
+  assert.match(source, /weekDates\(week, state\.data\.semester_start, todayDate\(\), effectiveWeek\(\)\)/);
+  assert.match(source, /semesterStarts/);
+  assert.match(source, /cached=1/);
+  assert.match(source, /unit-pending/);
+  assert.match(source, /semesterStarts/);
 });

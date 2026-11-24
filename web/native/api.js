@@ -2,8 +2,9 @@
 "use strict";
 
 // 同一份 JSON 接口供浏览器测试与 Android 原生层使用。未实现的学校查询
-// 明确返回 UNSUPPORTED，不能伪装成空结果。
+// 明确返回 not_implemented，不能伪装成空结果。
 const {SessionError} = typeof require === "function" ? require("./session.js") : globalThis.KegeSession;
+const timetableData = typeof require === "function" ? require("../data/timetable.js") : globalThis.KegeTimetableData;
 
 const GET = "GET";
 const POST = "POST";
@@ -44,17 +45,22 @@ class NativeApi {
   async handle(path, body, method) {
     const requestMethod = (method || (body == null ? GET : POST)).toUpperCase();
     const requestBody = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+    const parsedPath = new URL(path, "http://kege.local");
+    const route = parsedPath.pathname;
+    const requestedSemester = parsedPath.searchParams.get("semesterId");
+    const cachedOnly = parsedPath.searchParams.get("cached") === "1";
     try {
-      if (path === "/api/health" && requestMethod === GET) {
+      if (route === "/api/health" && requestMethod === GET) {
         return response(200, {ok: true, mode: "local"});
       }
-      if (path === "/api/login" && requestMethod === POST) return await this.login(requestBody);
-      if (path === "/api/logout" && requestMethod === POST) return await this.logout();
-      if (path === "/api/timetable" && requestMethod === GET) return await this.timetable();
-      if (path === "/api/settings" && requestMethod === GET) return response(200, await this.getSettings());
-      if (path === "/api/settings" && requestMethod === POST) return response(200, await this.setSettings(requestBody));
-      const known = /^\/api\/(semesters|exams|grades|profile|plan|elect|evaluate|free_listen|exemption|todo)$/.test(path);
-      if (known) return failure(501, "UNSUPPORTED", "此查询当前尚未实现");
+      if (route === "/api/login" && requestMethod === POST) return await this.login(requestBody);
+      if (route === "/api/logout" && requestMethod === POST) return await this.logout();
+      if (route === "/api/semesters" && requestMethod === GET) return response(200, await this.semesters());
+      if (route === "/api/timetable" && requestMethod === GET) return await this.timetable(requestedSemester, cachedOnly);
+      if (route === "/api/settings" && requestMethod === GET) return response(200, await this.getSettings());
+      if (route === "/api/settings" && requestMethod === POST) return response(200, await this.setSettings(requestBody));
+      const known = /^\/api\/(semesters|exams|grades|profile|plan|elect|evaluate|free_listen|exemption|todo)$/.test(route);
+      if (known) return failure(501, "not_implemented", "此接口当前未实现");
       return failure(404, "NOT_FOUND", "接口不存在");
     } catch (error) {
       return mapError(error);
@@ -147,44 +153,55 @@ class NativeApi {
     return failure(401, "AUTH_REQUIRED", details ? "请输入图形验证码以继续登录" : "请先登录", details);
   }
 
-  async _fetchAndSaveTimetable() {
-    const data = await this.session.timetable(this.semesterId);
+  async semesterStartFor(semesterId) {
+    const settings = await this.getSettings();
+    return settings.semesterStarts[semesterId] || (semesterId === this.semesterId ? this.semesterStart : null);
+  }
+
+  async _fetchAndSaveTimetable(semesterId) {
+    const data = await this.session.timetable(semesterId);
     const updated = this.now();
     const snapshot = {
-      demo: false, semester_start: this.semesterStart, current_week: this.currentWeek,
+      demo: false, semesterId: semesterId, semester_start: await this.semesterStartFor(semesterId),
+      current_week: timetableData.weekOf(updated.toISOString().slice(0, 10), await this.semesterStartFor(semesterId)),
       server_today: updated.toISOString().slice(0, 10),
       updatedAt: updated.toISOString(), updated_at: updated.toISOString(),
       updated_ts: Math.floor(updated.getTime() / 1000), stale: false,
       unit_count: data.unit_count, courses: data.courses
     };
     if (typeof this.store.saveSnapshot === "function") {
-      await this.store.saveSnapshot(snapshot, snapshot.updatedAt);
+      await this.store.saveSnapshot(snapshot, snapshot.updatedAt, semesterId);
     }
     return response(200, snapshot);
   }
 
-  async timetable() {
-    if (!this.authenticated && (this.semesterId == null || this.semesterId === "")) {
-      return failure(501, "UNSUPPORTED", "当前学期记录尚未就绪");
+  async timetable(requestedSemester, cachedOnly) {
+    const semesterId = requestedSemester || this.semesterId;
+    if (cachedOnly || (requestedSemester && requestedSemester !== this.semesterId)) {
+      const cached = await this.cachedSnapshot(semesterId);
+      return cached || failure(404, "NO_SNAPSHOT", "本机没有该学期的已同步课表");
+    }
+    if (!this.authenticated && (semesterId == null || semesterId === "")) {
+      return failure(501, "not_implemented", "当前学期记录尚未就绪");
     }
     let restored;
     try {
       restored = this.authenticated ? {authenticated: true} : await this.restoreSession();
     } catch (error) {
-      const cached = await this.cachedSnapshot();
+      const cached = await this.cachedSnapshot(semesterId);
       if (cached) return cached;
       throw error;
     }
     if (restored && restored.needCaptcha) return this.authRequired(restored);
     if (!restored || !restored.authenticated) {
-      const cached = await this.cachedSnapshot();
+      const cached = await this.cachedSnapshot(semesterId);
       return cached || this.authRequired(null);
     }
-    if (this.semesterId == null || this.semesterId === "") {
-      return failure(501, "UNSUPPORTED", "当前学期记录尚未就绪");
+    if (semesterId == null || semesterId === "") {
+      return failure(501, "not_implemented", "当前学期记录尚未就绪");
     }
     try {
-      return await this._fetchAndSaveTimetable();
+      return await this._fetchAndSaveTimetable(semesterId);
     } catch (error) {
       if (error && error.code === "AUTH_REQUIRED" && this.autoRestore &&
           typeof this.session.restoreSession === "function") {
@@ -193,26 +210,40 @@ class NativeApi {
         try {
           const retry = await this.restoreSession();
           if (retry && retry.needCaptcha) return this.authRequired(retry);
-          if (retry && retry.authenticated) return await this._fetchAndSaveTimetable();
-          const cached = await this.cachedSnapshot();
+          if (retry && retry.authenticated) return await this._fetchAndSaveTimetable(semesterId);
+          const cached = await this.cachedSnapshot(semesterId);
           return cached || this.authRequired(null);
         } catch (restoreError) {
-          const cached = await this.cachedSnapshot();
+          const cached = await this.cachedSnapshot(semesterId);
           if (cached) return cached;
           throw restoreError;
         }
       }
-      const cached = await this.cachedSnapshot();
+      const cached = await this.cachedSnapshot(semesterId);
       if (cached) return cached;
       throw error;
     }
   }
 
-  async cachedSnapshot() {
-    if (typeof this.store.loadSnapshot !== "function") return null;
+  async semesters() {
+    let semesters = [];
+    if (typeof this.store.listSemesters === "function") semesters = await this.store.listSemesters();
+    if (!Array.isArray(semesters)) semesters = [];
+    semesters = semesters.filter(function (item) {
+      return item && typeof item.id === "string" && item.id && typeof item.label === "string";
+    });
+    const settings = await this.getSettings();
+    const candidate = settings.selectedSemesterId || this.semesterId;
+    const currentId = semesters.some(function (item) { return item.id === candidate; }) ? candidate : null;
+    return {semesters, currentId};
+  }
+
+  async cachedSnapshot(semesterId) {
+    if (!semesterId || typeof this.store.loadSnapshot !== "function") return null;
     try {
-      const snapshot = await this.store.loadSnapshot();
-      return snapshot ? response(200, Object.assign({}, snapshot, {stale: true})) : null;
+      const snapshot = await this.store.loadSnapshot(semesterId);
+      if (!snapshot || snapshot.semesterId !== semesterId) return null;
+      return response(200, Object.assign({}, snapshot, {stale: true}));
     } catch (_) {
       return null;
     }
@@ -242,9 +273,11 @@ class NativeApi {
   async getSettings() {
     let value = null;
     if (typeof this.store.getSettings === "function") value = await this.store.getSettings();
-    const settings = Object.assign({backgroundRefresh: false, refreshIntervalHours: 6, campus: "south"},
+    const settings = Object.assign({backgroundRefresh: false, refreshIntervalHours: 6, campus: "south", semesterStarts: {}, selectedSemesterId: null},
       value && typeof value === "object" && !Array.isArray(value) ? value : {});
     if (settings.campus !== "south" && settings.campus !== "north") settings.campus = "south";
+    if (!settings.semesterStarts || typeof settings.semesterStarts !== "object" || Array.isArray(settings.semesterStarts)) settings.semesterStarts = {};
+    if (typeof settings.selectedSemesterId !== "string") settings.selectedSemesterId = null;
     return settings;
   }
 
@@ -267,8 +300,29 @@ class NativeApi {
       }
       next.campus = body.campus;
     }
+    if (Object.prototype.hasOwnProperty.call(body, "selectedSemesterId")) {
+      const selected = body.selectedSemesterId;
+      let list = [];
+      if (typeof this.store.listSemesters === "function") list = await this.store.listSemesters();
+      if (selected !== null && (typeof selected !== "string" || !Array.isArray(list) || !list.some(function (item) { return item.id === selected; }))) {
+        throw new SessionError("BAD_REQUEST", "只能切换到本机已有课表的学期");
+      }
+      next.selectedSemesterId = selected;
+    }
+    if (Object.prototype.hasOwnProperty.call(body, "semesterStarts")) {
+      const entries = body.semesterStarts;
+      let knownSemesters = [];
+      if (typeof this.store.listSemesters === "function") knownSemesters = await this.store.listSemesters();
+      if (!entries || typeof entries !== "object" || Array.isArray(entries) ||
+          Object.keys(entries).some(function (id) { return !id || !Array.isArray(knownSemesters) ||
+            !knownSemesters.some(function (term) { return term.id === id; }) ||
+            (entries[id] !== null && (typeof entries[id] !== "string" || !timetableData.isValidStart(entries[id]))); })) {
+        throw new SessionError("BAD_REQUEST", "学期起始日只能设置在本机已有的学期记录上，且必须是周一");
+      }
+      next.semesterStarts = Object.assign({}, entries);
+    }
     if (!Object.keys(body).some(function (key) {
-      return key === "backgroundRefresh" || key === "refreshIntervalHours" || key === "campus";
+      return key === "backgroundRefresh" || key === "refreshIntervalHours" || key === "campus" || key === "semesterStarts" || key === "selectedSemesterId";
     })) {
       throw new SessionError("BAD_REQUEST", "至少需要一个设置项");
     }

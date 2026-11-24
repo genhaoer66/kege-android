@@ -1,4 +1,4 @@
-(function (root, factory) {
+﻿(function (root, factory) {
   "use strict";
   var api = factory(root);
   if (typeof module !== "undefined") module.exports = api;
@@ -6,17 +6,26 @@
 }(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
-  // 供提醒、导出和小组件复用同一份本地作息表，避免各功能自行解释时刻。
+  // 作息表的原图行包含起床、午休等非教学事件；查询必须只按五个大节映射教学节次。
   var nodeData = typeof module !== "undefined" && module.exports ? require("./periods.json") : null;
   var cachedData = nodeData;
   var pendingLoad = null;
 
-  function periodFrom(data, campus, section) {
-    if (!data || !data.campuses || !Number.isInteger(section) || section < 1) return null;
+  function periodFrom(data, campus, unit) {
+    if (!data || !data.campuses || !Number.isInteger(unit) || unit < 0) return null;
     var schedule = data.campuses[campus];
-    if (!schedule || !Array.isArray(schedule.periods)) return null;
-    var match = schedule.periods.find(function (period) { return period.section === section; });
-    return match ? Object.assign({}, match) : null;
+    if (!schedule || !Array.isArray(schedule.bigPeriods) || unit >= data.unitCount) return null;
+    if (unit === 10 && data.unitCount === 11) {
+      return {unit: unit, section: unit + 1, label: "待用户确认", status: "pending_confirmation", start: null, end: null};
+    }
+    var match = schedule.bigPeriods.find(function (period) { return period.units.indexOf(unit) !== -1; });
+    if (!match) return null;
+    var seasonKey = schedule.season === "夏季" ? "summer" : "winter";
+    var times = match.seasonTimes[seasonKey];
+    return {
+      unit: unit, section: unit + 1, bigPeriod: match.bigPeriod, label: match.label,
+      start: times.start, end: times.end
+    };
   }
 
   function loadPeriods(fetcher) {
@@ -39,12 +48,12 @@
   }
 
   function createLookup(data) {
-    return {getPeriod: function (campus, section) { return periodFrom(data, campus, section); }};
+    return {getPeriod: function (campus, unit) { return periodFrom(data, campus, unit); }};
   }
 
-  function getPeriod(campus, section) {
-    if (cachedData) return Promise.resolve(periodFrom(cachedData, campus, section));
-    return loadPeriods().then(function (data) { return periodFrom(data, campus, section); });
+  function getPeriod(campus, unit) {
+    if (cachedData) return Promise.resolve(periodFrom(cachedData, campus, unit));
+    return loadPeriods().then(function (data) { return periodFrom(data, campus, unit); });
   }
 
   return {createLookup: createLookup, getPeriod: getPeriod, loadPeriods: loadPeriods};

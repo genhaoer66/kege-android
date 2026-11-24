@@ -60,9 +60,9 @@ public final class NativeStorageBridge {
     }
 
     @JavascriptInterface
-    public synchronized boolean saveSnapshot(String json, String updatedAt) {
+    public synchronized boolean saveSnapshot(String json, String updatedAt, String semesterId) {
         try {
-            snapshot.save(json, updatedAt);
+            snapshot.save(semesterId, json, updatedAt);
             return true;
         } catch (Exception error) {
             return false;
@@ -70,12 +70,21 @@ public final class NativeStorageBridge {
     }
 
     @JavascriptInterface
-    public synchronized String loadSnapshot() {
+    public synchronized String loadSnapshot(String semesterId) {
         try {
-            String value = snapshot.load();
+            String value = snapshot.load(semesterId);
             return value == null ? "" : value;
         } catch (Exception error) {
             return "";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String listSemesters() {
+        try {
+            return snapshot.listSemesters();
+        } catch (Exception error) {
+            return "[]";
         }
     }
 

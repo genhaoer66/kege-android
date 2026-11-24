@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
                     if (path.equals("/api/timetable")) return asset("timetable.json", "application/json");
                     if (path.equals("/data/periods.json")) return asset("data/periods.json", "application/json");
                     if (path.equals("/data/periods.js")) return asset("data/periods.js", "application/javascript");
+                    if (path.equals("/data/timetable.js")) return asset("data/timetable.js", "application/javascript");
                     if (path.equals("/index.html")) return asset("index.html", "text/html");
                     if (path.equals("/style.css")) return asset("style.css", "text/css");
                     if (path.equals("/app.js")) return asset("app.js", "application/javascript");

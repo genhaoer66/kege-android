@@ -21,7 +21,7 @@ NATIVE_SOURCES = [
     "crypto.js", "parse_timetable.js", "session.js", "api.js", "bridge.js",
     "android_store.js", "runtime.js", "bootstrap.js"
 ]
-PREVIEW_ASSETS = ["index.html", "app.js", "style.css", "favicon.svg", "data/periods.js", "data/periods.json"]
+PREVIEW_ASSETS = ["index.html", "app.js", "style.css", "favicon.svg", "data/periods.js", "data/periods.json", "data/timetable.js"]
 
 
 def run(*args):

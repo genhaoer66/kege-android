@@ -5,12 +5,10 @@
       "name": "南校区",
       "season": "夏季",
       "note": "特别提示：南校区作息时间统一按夏季作息时间实行",
-      "periods": [
+      "scheduleRows": [
         {
-          "section": 1,
+          "row": 1,
           "label": "起床",
-          "start": "06:00",
-          "end": "06:20",
           "seasonTimes": {
             "summer": {
               "start": "06:00",
@@ -23,10 +21,8 @@
           }
         },
         {
-          "section": 2,
+          "row": 2,
           "label": "早操",
-          "start": "06:20",
-          "end": "06:40",
           "seasonTimes": {
             "summer": {
               "start": "06:20",
@@ -39,10 +35,8 @@
           }
         },
         {
-          "section": 3,
+          "row": 3,
           "label": "早餐",
-          "start": "06:40",
-          "end": "07:20",
           "seasonTimes": {
             "summer": {
               "start": "06:40",
@@ -55,10 +49,8 @@
           }
         },
         {
-          "section": 4,
+          "row": 4,
           "label": "第一大节",
-          "start": "08:00",
-          "end": "09:50",
           "seasonTimes": {
             "summer": {
               "start": "08:00",
@@ -71,10 +63,8 @@
           }
         },
         {
-          "section": 5,
+          "row": 5,
           "label": "第二大节",
-          "start": "10:10",
-          "end": "12:00",
           "seasonTimes": {
             "summer": {
               "start": "10:10",
@@ -87,10 +77,8 @@
           }
         },
         {
-          "section": 6,
+          "row": 6,
           "label": "午餐、午休",
-          "start": "12:30",
-          "end": "14:00",
           "seasonTimes": {
             "summer": {
               "start": "12:30",
@@ -103,10 +91,8 @@
           }
         },
         {
-          "section": 7,
+          "row": 7,
           "label": "第三大节",
-          "start": "14:30",
-          "end": "16:20",
           "seasonTimes": {
             "summer": {
               "start": "14:30",
@@ -119,10 +105,8 @@
           }
         },
         {
-          "section": 8,
+          "row": 8,
           "label": "第四大节",
-          "start": "16:30",
-          "end": "18:20",
           "seasonTimes": {
             "summer": {
               "start": "16:30",
@@ -135,10 +119,8 @@
           }
         },
         {
-          "section": 9,
+          "row": 9,
           "label": "晚餐",
-          "start": "18:30",
-          "end": "19:20",
           "seasonTimes": {
             "summer": {
               "start": "18:30",
@@ -151,10 +133,8 @@
           }
         },
         {
-          "section": 10,
+          "row": 10,
           "label": "第五大节",
-          "start": "19:30",
-          "end": "21:20",
           "seasonTimes": {
             "summer": {
               "start": "19:30",
@@ -167,11 +147,8 @@
           }
         },
         {
-          "section": 11,
+          "row": 11,
           "label": "熄灯",
-          "start": "23:30",
-          "end": null,
-          "kind": "point",
           "seasonTimes": {
             "summer": {
               "start": "23:30",
@@ -179,6 +156,310 @@
             },
             "winter": {
               "start": "23:00",
+              "end": null
+            }
+          },
+          "kind": "point"
+        }
+      ],
+      "bigPeriods": [
+        {
+          "bigPeriod": 1,
+          "label": "第一大节",
+          "units": [
+            0,
+            1
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "08:00",
+              "end": "09:50"
+            },
+            "winter": {
+              "start": "08:00",
+              "end": "09:50"
+            }
+          }
+        },
+        {
+          "bigPeriod": 2,
+          "label": "第二大节",
+          "units": [
+            2,
+            3
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "10:10",
+              "end": "12:00"
+            },
+            "winter": {
+              "start": "10:10",
+              "end": "12:00"
+            }
+          }
+        },
+        {
+          "bigPeriod": 3,
+          "label": "第三大节",
+          "units": [
+            4,
+            5
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "14:30",
+              "end": "16:20"
+            },
+            "winter": {
+              "start": "14:00",
+              "end": "15:50"
+            }
+          }
+        },
+        {
+          "bigPeriod": 4,
+          "label": "第四大节",
+          "units": [
+            6,
+            7
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "16:30",
+              "end": "18:20"
+            },
+            "winter": {
+              "start": "16:00",
+              "end": "17:50"
+            }
+          }
+        },
+        {
+          "bigPeriod": 5,
+          "label": "第五大节",
+          "units": [
+            8,
+            9
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "19:30",
+              "end": "21:20"
+            },
+            "winter": {
+              "start": "19:00",
+              "end": "20:50"
+            }
+          }
+        }
+      ],
+      "periods": [
+        {
+          "unit": 0,
+          "section": 1,
+          "majorSection": 1,
+          "label": "第一大节",
+          "start": "08:00",
+          "end": "09:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "08:00",
+              "end": "09:50"
+            },
+            "winter": {
+              "start": "08:00",
+              "end": "09:50"
+            }
+          }
+        },
+        {
+          "unit": 1,
+          "section": 2,
+          "majorSection": 1,
+          "label": "第一大节",
+          "start": "08:00",
+          "end": "09:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "08:00",
+              "end": "09:50"
+            },
+            "winter": {
+              "start": "08:00",
+              "end": "09:50"
+            }
+          }
+        },
+        {
+          "unit": 2,
+          "section": 3,
+          "majorSection": 2,
+          "label": "第二大节",
+          "start": "10:10",
+          "end": "12:00",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "10:10",
+              "end": "12:00"
+            },
+            "winter": {
+              "start": "10:10",
+              "end": "12:00"
+            }
+          }
+        },
+        {
+          "unit": 3,
+          "section": 4,
+          "majorSection": 2,
+          "label": "第二大节",
+          "start": "10:10",
+          "end": "12:00",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "10:10",
+              "end": "12:00"
+            },
+            "winter": {
+              "start": "10:10",
+              "end": "12:00"
+            }
+          }
+        },
+        {
+          "unit": 4,
+          "section": 5,
+          "majorSection": 3,
+          "label": "第三大节",
+          "start": "14:30",
+          "end": "16:20",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "14:30",
+              "end": "16:20"
+            },
+            "winter": {
+              "start": "14:00",
+              "end": "15:50"
+            }
+          }
+        },
+        {
+          "unit": 5,
+          "section": 6,
+          "majorSection": 3,
+          "label": "第三大节",
+          "start": "14:30",
+          "end": "16:20",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "14:30",
+              "end": "16:20"
+            },
+            "winter": {
+              "start": "14:00",
+              "end": "15:50"
+            }
+          }
+        },
+        {
+          "unit": 6,
+          "section": 7,
+          "majorSection": 4,
+          "label": "第四大节",
+          "start": "16:30",
+          "end": "18:20",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "16:30",
+              "end": "18:20"
+            },
+            "winter": {
+              "start": "16:00",
+              "end": "17:50"
+            }
+          }
+        },
+        {
+          "unit": 7,
+          "section": 8,
+          "majorSection": 4,
+          "label": "第四大节",
+          "start": "16:30",
+          "end": "18:20",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "16:30",
+              "end": "18:20"
+            },
+            "winter": {
+              "start": "16:00",
+              "end": "17:50"
+            }
+          }
+        },
+        {
+          "unit": 8,
+          "section": 9,
+          "majorSection": 5,
+          "label": "第五大节",
+          "start": "19:30",
+          "end": "21:20",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "19:30",
+              "end": "21:20"
+            },
+            "winter": {
+              "start": "19:00",
+              "end": "20:50"
+            }
+          }
+        },
+        {
+          "unit": 9,
+          "section": 10,
+          "majorSection": 5,
+          "label": "第五大节",
+          "start": "19:30",
+          "end": "21:20",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "19:30",
+              "end": "21:20"
+            },
+            "winter": {
+              "start": "19:00",
+              "end": "20:50"
+            }
+          }
+        },
+        {
+          "unit": 10,
+          "section": 11,
+          "label": "待用户确认",
+          "status": "pending_confirmation",
+          "start": null,
+          "end": null,
+          "kind": "pending",
+          "seasonTimes": {
+            "summer": {
+              "start": null,
+              "end": null
+            },
+            "winter": {
+              "start": null,
               "end": null
             }
           }
@@ -189,12 +470,10 @@
       "name": "北校区",
       "season": "冬季",
       "note": "特别提示：北校区作息时间统一按冬季作息时间实行",
-      "periods": [
+      "scheduleRows": [
         {
-          "section": 1,
+          "row": 1,
           "label": "起床",
-          "start": "06:20",
-          "end": "06:40",
           "seasonTimes": {
             "summer": {
               "start": "06:00",
@@ -207,10 +486,8 @@
           }
         },
         {
-          "section": 2,
+          "row": 2,
           "label": "早操",
-          "start": "06:40",
-          "end": "07:00",
           "seasonTimes": {
             "summer": {
               "start": "06:20",
@@ -223,10 +500,8 @@
           }
         },
         {
-          "section": 3,
+          "row": 3,
           "label": "早餐",
-          "start": "07:00",
-          "end": "07:40",
           "seasonTimes": {
             "summer": {
               "start": "06:40",
@@ -239,10 +514,8 @@
           }
         },
         {
-          "section": 4,
+          "row": 4,
           "label": "第一大节",
-          "start": "08:00",
-          "end": "09:50",
           "seasonTimes": {
             "summer": {
               "start": "08:00",
@@ -255,10 +528,8 @@
           }
         },
         {
-          "section": 5,
+          "row": 5,
           "label": "第二大节",
-          "start": "10:10",
-          "end": "12:00",
           "seasonTimes": {
             "summer": {
               "start": "10:10",
@@ -271,10 +542,8 @@
           }
         },
         {
-          "section": 6,
+          "row": 6,
           "label": "午餐、午休",
-          "start": "12:00",
-          "end": "13:40",
           "seasonTimes": {
             "summer": {
               "start": "12:30",
@@ -287,10 +556,8 @@
           }
         },
         {
-          "section": 7,
+          "row": 7,
           "label": "第三大节",
-          "start": "14:00",
-          "end": "15:50",
           "seasonTimes": {
             "summer": {
               "start": "14:30",
@@ -303,10 +570,8 @@
           }
         },
         {
-          "section": 8,
+          "row": 8,
           "label": "第四大节",
-          "start": "16:00",
-          "end": "17:50",
           "seasonTimes": {
             "summer": {
               "start": "16:30",
@@ -319,10 +584,8 @@
           }
         },
         {
-          "section": 9,
+          "row": 9,
           "label": "晚餐",
-          "start": "18:00",
-          "end": "19:00",
           "seasonTimes": {
             "summer": {
               "start": "18:30",
@@ -335,10 +598,8 @@
           }
         },
         {
-          "section": 10,
+          "row": 10,
           "label": "第五大节",
-          "start": "19:00",
-          "end": "20:50",
           "seasonTimes": {
             "summer": {
               "start": "19:30",
@@ -351,11 +612,8 @@
           }
         },
         {
-          "section": 11,
+          "row": 11,
           "label": "熄灯",
-          "start": "23:00",
-          "end": null,
-          "kind": "point",
           "seasonTimes": {
             "summer": {
               "start": "23:30",
@@ -363,6 +621,310 @@
             },
             "winter": {
               "start": "23:00",
+              "end": null
+            }
+          },
+          "kind": "point"
+        }
+      ],
+      "bigPeriods": [
+        {
+          "bigPeriod": 1,
+          "label": "第一大节",
+          "units": [
+            0,
+            1
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "08:00",
+              "end": "09:50"
+            },
+            "winter": {
+              "start": "08:00",
+              "end": "09:50"
+            }
+          }
+        },
+        {
+          "bigPeriod": 2,
+          "label": "第二大节",
+          "units": [
+            2,
+            3
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "10:10",
+              "end": "12:00"
+            },
+            "winter": {
+              "start": "10:10",
+              "end": "12:00"
+            }
+          }
+        },
+        {
+          "bigPeriod": 3,
+          "label": "第三大节",
+          "units": [
+            4,
+            5
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "14:30",
+              "end": "16:20"
+            },
+            "winter": {
+              "start": "14:00",
+              "end": "15:50"
+            }
+          }
+        },
+        {
+          "bigPeriod": 4,
+          "label": "第四大节",
+          "units": [
+            6,
+            7
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "16:30",
+              "end": "18:20"
+            },
+            "winter": {
+              "start": "16:00",
+              "end": "17:50"
+            }
+          }
+        },
+        {
+          "bigPeriod": 5,
+          "label": "第五大节",
+          "units": [
+            8,
+            9
+          ],
+          "seasonTimes": {
+            "summer": {
+              "start": "19:30",
+              "end": "21:20"
+            },
+            "winter": {
+              "start": "19:00",
+              "end": "20:50"
+            }
+          }
+        }
+      ],
+      "periods": [
+        {
+          "unit": 0,
+          "section": 1,
+          "majorSection": 1,
+          "label": "第一大节",
+          "start": "08:00",
+          "end": "09:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "08:00",
+              "end": "09:50"
+            },
+            "winter": {
+              "start": "08:00",
+              "end": "09:50"
+            }
+          }
+        },
+        {
+          "unit": 1,
+          "section": 2,
+          "majorSection": 1,
+          "label": "第一大节",
+          "start": "08:00",
+          "end": "09:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "08:00",
+              "end": "09:50"
+            },
+            "winter": {
+              "start": "08:00",
+              "end": "09:50"
+            }
+          }
+        },
+        {
+          "unit": 2,
+          "section": 3,
+          "majorSection": 2,
+          "label": "第二大节",
+          "start": "10:10",
+          "end": "12:00",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "10:10",
+              "end": "12:00"
+            },
+            "winter": {
+              "start": "10:10",
+              "end": "12:00"
+            }
+          }
+        },
+        {
+          "unit": 3,
+          "section": 4,
+          "majorSection": 2,
+          "label": "第二大节",
+          "start": "10:10",
+          "end": "12:00",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "10:10",
+              "end": "12:00"
+            },
+            "winter": {
+              "start": "10:10",
+              "end": "12:00"
+            }
+          }
+        },
+        {
+          "unit": 4,
+          "section": 5,
+          "majorSection": 3,
+          "label": "第三大节",
+          "start": "14:00",
+          "end": "15:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "14:30",
+              "end": "16:20"
+            },
+            "winter": {
+              "start": "14:00",
+              "end": "15:50"
+            }
+          }
+        },
+        {
+          "unit": 5,
+          "section": 6,
+          "majorSection": 3,
+          "label": "第三大节",
+          "start": "14:00",
+          "end": "15:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "14:30",
+              "end": "16:20"
+            },
+            "winter": {
+              "start": "14:00",
+              "end": "15:50"
+            }
+          }
+        },
+        {
+          "unit": 6,
+          "section": 7,
+          "majorSection": 4,
+          "label": "第四大节",
+          "start": "16:00",
+          "end": "17:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "16:30",
+              "end": "18:20"
+            },
+            "winter": {
+              "start": "16:00",
+              "end": "17:50"
+            }
+          }
+        },
+        {
+          "unit": 7,
+          "section": 8,
+          "majorSection": 4,
+          "label": "第四大节",
+          "start": "16:00",
+          "end": "17:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "16:30",
+              "end": "18:20"
+            },
+            "winter": {
+              "start": "16:00",
+              "end": "17:50"
+            }
+          }
+        },
+        {
+          "unit": 8,
+          "section": 9,
+          "majorSection": 5,
+          "label": "第五大节",
+          "start": "19:00",
+          "end": "20:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "19:30",
+              "end": "21:20"
+            },
+            "winter": {
+              "start": "19:00",
+              "end": "20:50"
+            }
+          }
+        },
+        {
+          "unit": 9,
+          "section": 10,
+          "majorSection": 5,
+          "label": "第五大节",
+          "start": "19:00",
+          "end": "20:50",
+          "kind": "teaching",
+          "seasonTimes": {
+            "summer": {
+              "start": "19:30",
+              "end": "21:20"
+            },
+            "winter": {
+              "start": "19:00",
+              "end": "20:50"
+            }
+          }
+        },
+        {
+          "unit": 10,
+          "section": 11,
+          "label": "待用户确认",
+          "status": "pending_confirmation",
+          "start": null,
+          "end": null,
+          "kind": "pending",
+          "seasonTimes": {
+            "summer": {
+              "start": null,
+              "end": null
+            },
+            "winter": {
+              "start": null,
               "end": null
             }
           }

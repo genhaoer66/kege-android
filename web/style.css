@@ -67,6 +67,7 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 .grid-scroll {overflow-x:auto;background:var(--surface);border-radius:var(--r-md)}
 #grid {width:100%;table-layout:fixed;border-collapse:separate;border-spacing:2px;background:var(--surface)}
 .unit-col {width:24px}
+.weekend-column {min-width:60px;width:60px}
 #grid th {font-weight:500;font-size:var(--fs-cap);line-height:16px;color:var(--text-2);padding:0;text-align:center}
 #grid thead th {height:44px;padding:4px 0}
 #grid th span {display:block}
@@ -245,3 +246,9 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 .settings-actions button {min-height:44px;padding:0 14px;border:1px solid var(--border)}
 #settings-save {background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 #settings-save:disabled {opacity:.45}
+
+/* 固定保留周六、周日两列，窄屏时通过横向滚动查看，不折叠为工作日。 */
+#grid col.weekend-column {width:60px}
+#grid th.weekend-column {white-space:nowrap}
+
+.unit-pending {display:block;font-size:9px;line-height:11px;color:var(--warn);white-space:nowrap}

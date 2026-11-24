@@ -1,8 +1,7 @@
-(function () {
+﻿(function () {
 "use strict";
 
-// Android data stays behind a narrow synchronous Java facade. HTTP transport
-// is exposed separately as NativeBridge and never receives storage payloads.
+// Per-semester cache; legacy unscoped snapshots are not shown as a semester and never cross terms.
 function createAndroidStore(root) {
   const host = root || globalThis;
   const native = host.NativeStorage;
@@ -19,12 +18,17 @@ function createAndroidStore(root) {
     async saveCredentials(username, password) {
       if (!call("saveCredentials", [username, password])) throw new Error("credential save failed");
     },
-    async saveSnapshot(snapshot, updatedAt) {
-      if (!call("saveSnapshot", [JSON.stringify(snapshot), updatedAt || ""])) throw new Error("snapshot save failed");
+    async saveSnapshot(snapshot, updatedAt, semesterId) {
+      const id = semesterId || snapshot && snapshot.semesterId;
+      if (!id || !call("saveSnapshot", [JSON.stringify(snapshot), updatedAt || "", id])) throw new Error("snapshot save failed");
     },
-    async loadSnapshot() {
-      const raw = call("loadSnapshot", []);
+    async loadSnapshot(semesterId) {
+      const raw = call("loadSnapshot", [semesterId]);
       return raw ? JSON.parse(raw) : null;
+    },
+    async listSemesters() {
+      const raw = call("listSemesters", []);
+      return raw ? JSON.parse(raw) : [];
     },
     async getSettings() {
       const raw = call("getSettings", []);

@@ -3,19 +3,19 @@
 ## 当前状态（2026-11-25）
 
 - T-04 真机认证与 EAMS 会话决策门曾由用户本人手动验证通过；本轮 ADB 只读截屏看到的是 T-04 空白登录表单，未读取输入内容、课表或 Cookie，也未发起请求。当前画面不能作为本轮重新认证成功的证据。
-- T-22 三层会话恢复与 T-34/T-35 最小退出清理流程已完成本机 mock/Android Emulator 回归；本轮在最新源码重建网络 mock APK 并再次通过，包括登录、Cookie 重用、CAS 静默 SSO、凭据回退、断网快照、退出清理和手动验证码 UI。
-- 本轮离线检查：金标准 3 份与作息校验通过；完整 `python scripts/check_offline.py` 因缺少 Python 包 `bs4` 在 unittest 阶段失败（两处导入错误）。独立 Node 全回归 45/45 通过，作息相关 Python/回环/构建器测试 11/11 通过；`python scripts/check_source_untouched.py` 两个基线匹配。完整原始输出见本文末尾 2026-11-25 记录。
-- 本轮网络 mock APK SHA-256：`3090EF47D0982AD5D1AF194719C638F8203A7EE81CC606711443272393F41C36`。仅用于 emulator，不能用于真实账号或生产。
-- 本轮重新构建离线预览 APK，SHA-256：`EF575BE5447700896DE9BBAF721CC84E656E01C8D4F2E9C4162F26FFE9BE5E5F`；在 `emulator-5558` / API 34 飞行模式冷启动验收通过，状态恢复至测试前。真实手机未安装此包。
+- T-22 三层会话恢复与 T-34/T-35 最小退出清理流程已有本机 mock/Android Emulator 回归记录；本批次仅重建最新网络 mock APK 并通过签名/资源/权限边界校验，未重新跑设备交互。
+- 本轮离线检查：金标准 3 份与作息校验通过；完整 `python scripts/check_offline.py` 因缺少 Python 包 `bs4` 在 unittest 阶段失败（两处导入错误）。独立 Node 全回归 50/50 通过，作息/预览/构建器 Python 测试 13/13 通过；`python scripts/check_source_untouched.py` 两个基线匹配。批次 2 原文见本文末尾。
+- 最新重建的网络 mock APK SHA-256：`540BDA348FF88AD44C4D0B6EA97C7F29727FB2B85403404EC6B191E0286870A8`。仅用于本机 mock/fixture；本批次未在 emulator 或实体机运行。
+- 最新重建离线预览 APK SHA-256：`008EDFF5375C12C38BD032D5C9E4F4243BC60F2FEA1D69492B23CE6D4E27278B`；构建器的签名/零权限/资源边界通过，本批次没有新的模拟器或实体机交互验收。
 - 已新增架构、隐私、威胁/安全、贡献、发行说明与本地测试报告草稿。T-90 本地测试记录已补；T-91/92 仍是初步文档审计，不等同完整历史扫描、独立安全审计或发布文档最终验收。
-- T-45：已转录，待用户逐行确认。T-02 离线预览实体机验收（ADB 安装尝试被 Android 拒绝）、T-10 完整范围评审、T-U1 脱敏教务样本、T-91/92 最终审计、T-93 正式签名发布验收仍未完成。没有访问真实学校接口、没有代用真实凭据，未签到、答题或提交教务操作。
+- T-45：已转录，待用户逐行确认。T-02 离线预览实体机验收（ADB 安装尝试被 Android 拒绝）、T-U1 脱敏教务样本、T-91/92 最终审计、T-93 正式签名发布验收仍未完成；T-10 本批次已完成 15 条路径的范围评审，但依赖样本的查询仍为拟定。没有访问真实学校接口、没有代用真实凭据，未签到、答题或提交教务操作。
 
 以下为按时间追加的历史阶段记录；各阶段的未完成状态按其记录日期理解，后续更新以本文末尾的新记录为准。
 
 ## 阶段日志：离线契约、解析对照与边界核验
 
 - 推进方式：已有授权范围内不等待阶段批准；模拟结果和真机结果分别记录。真实校方行为不猜、不代测。
-- `contract/API.md` 记录已实现的离线课表接口、字段和预留接口。T-10 尚未完成，预留接口的正式请求、响应和错误协议不算验收。
+- `contract/API.md` 记录已实现的离线课表接口、字段和预留接口；T-10 本批次已完成 15 条路径逐条评审，预留查询仍须脱敏页面样本后实现。
 - `web/native/parse_timetable.js` 是纯文本解析器，未接入 APK。`preview.js` 与 `empty.js` 两份虚构样例与 Python 金标准逐字段一致；覆盖周次和节次偏移、单双周、缺少常规课程的空课表、多教师和合并。不是正式课表同步验收。
 - 增加请求桩回归：重复表单 ID 与验证码标记、课表页内部记录 ID、整学期 `startWeek` 空串、不发送 `project.id`、限流响应拒绝。独立协议模拟服务和 Android HTTPS/HTTP 联调没有跑通，T-11、T-12、T-03 不标完成。
 - `python scripts/check_offline.py`：`Golden matches Python parser: empty.json`、`Golden matches Python parser: preview.json`；Python `Ran 6 tests` / `OK`；Node `tests 9`、`pass 9`、`fail 0`。`node --check web/app.js` 退出码 0。
@@ -344,3 +344,136 @@ warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission deni
 Baseline matches: My class 1e6f890
 Baseline matches: hangyuantong 2c3b7b1
 ```
+
+## 2026-11-25：任务批次 2（T-45 修正 / T-10 / T-24 / A3/A4/A6/A7）
+
+### 实施记录
+
+- `web/data/periods.json` 不再把原图行号当教学节次：`scheduleRows` 仅留原图行，`bigPeriods` 明确五个教学大节，`periods` 是带 0 基 `unit`、1 基展示 `section` 的教学节次投影。第 1–2、3–4、5–6、7–8、9–10 节分别共用所属大节时刻；第 11 节为 `pending_confirmation`，起止均为 `null`。南校区固定夏季、北校区固定冬季。
+- `web/data/periods.js` 的 `getPeriod(campus, unit)` 接受与课表 `courses[].units` 一致的 0 基节次；返回 1 基展示 `section`，不把原图行号当节次。`scripts/check_periods.py` 同时校验原图行、夏冬两季、五大节映射、教学投影未拆分和 unitCount。
+- `contract/API.md` 已逐条评审 15 个路径；已实现、拟定和不做边界已写明，并与 `web/native/api.js` 的路由及错误码对齐。无脱敏样本的查询接口不发学校请求，统一返回 HTTP 501、`not_implemented`；`/api/semesters` 仅列本机已同步快照。
+- 课表前端支持周视图左右触摸翻周（保留周末表格横向滚动）、周一至周日固定 7 列及日期表头；设置页可按本机学期保存起始周一，并显示“以校方调课通知为准，不要用空白周反推”。缓存键按 `semesterId` 分隔，未知学期只返回 `NO_SNAPSHOT`。
+
+### 测试结果
+
+- `python scripts/check_periods.py`：通过，原文 `PASS periods data: 2 campuses, 5 big periods mapped to units 1-10, unit 11 pending, unitCount 11`。
+- Node 定向完整回归（API、NativeStore、解析器、作息、教学周、AES）：`50 pass / 0 fail`；`node --check` 涉及的 app/API/timetable 文件通过。
+- `python -m unittest tests.test_periods tests.test_preview tests.test_network_builder -v`：`Ran 13 tests ... OK`；`python -m unittest discover -s tests -p test_timetable_http.py -v`：`Ran 4 tests ... OK`，仅本机 fixture 回环。修正周表作息异步回调的 `unit` 循环闭包后，前端契约测试覆盖此回归。
+- `JAVA_HOME=D:\AndroidDev\jdk-17`、`ANDROID_HOME=D:\AndroidDev\sdk` 下 `python scripts/check_native_bridge.py`：`PASS isolated NativeBridge javac/API 34 compile`。
+- `python scripts/build_network_apk.py --variant mock` 与 `python scripts/build_apk.py --clean` 均通过签名/资源/权限边界检查。当前 SHA-256：网络 mock `540BDA348FF88AD44C4D0B6EA97C7F29727FB2B85403404EC6B191E0286870A8`；离线预览 `008EDFF5375C12C38BD032D5C9E4F4243BC60F2FEA1D69492B23CE6D4E27278B`。仅重建，未重跑模拟器或真机交互验收。
+- `git diff --check`：通过（只有 Git 的 LF/CRLF 转换警告，无 whitespace error）。
+
+### 指定命令原文
+
+`python scripts/check_offline.py` 退出码 1。Golden、作息校验及本机回环测试运行通过；全量 Python unittest 因当前环境缺少 `bs4` 有 2 个导入错误，未联网安装依赖。合并 stdout/stderr 的原文如下：
+
+```text
++ "C:\Program Files\python\python.exe" scripts/generate_golden.py --check
+Golden matches Python parser: empty.json
+Golden matches Python parser: gap.json
+Golden matches Python parser: preview.json
++ "C:\Program Files\python\python.exe" scripts/check_periods.py
+PASS periods data: 2 campuses, 5 big periods mapped to units 1-10, unit 11 pending, unitCount 11
++ "C:\Program Files\python\python.exe" -m unittest discover -s tests -v
+test_auth_mock (unittest.loader._FailedTest) ... ERROR
+test_only_exact_auth_host_on_default_http_port_is_upgraded (test_auth_transport.AuthTransportTest) ... ok
+test_tls_failure_does_not_trigger_unverified_retry (test_auth_transport.AuthTransportTest) ... ok
+test_duplicate_login_form_ids_and_captcha_marker (test_course_request.CourseRequestTest) ... ERROR
+test_full_term_form_uses_record_from_page (test_course_request.CourseRequestTest) ... ok
+test_throttle_response_is_not_a_timetable (test_course_request.CourseRequestTest) ... ok
+test_network_index_injects_modules_and_uses_network_label (test_network_builder.NetworkBuilderTests) ... ok
+test_t04_page_explains_manual_test_and_does_not_autosubmit (test_network_builder.NetworkBuilderTests) ... ok
+test_checks_big_period_unit_mapping_and_times (test_periods.PeriodsValidationTest) ... ok
+test_only_terminal_lights_out_may_be_a_point (test_periods.PeriodsValidationTest) ... ok
+test_rejects_non_continuous_source_rows (test_periods.PeriodsValidationTest) ... ok
+test_rejects_split_or_invented_unit_times (test_periods.PeriodsValidationTest) ... ok
+test_rejects_time_regression_or_overlap (test_periods.PeriodsValidationTest) ... ok
+test_rejects_unit_count_mismatch (test_periods.PeriodsValidationTest) ... ok
+test_summer_and_winter_source_times_are_both_checked (test_periods.PeriodsValidationTest) ... ok
+test_transcribed_schedules_match_unit_count (test_periods.PeriodsValidationTest) ... ok
+test_loopback_preview (test_preview.PreviewTest) ... 127.0.0.1 - - [25/Nov/2026 03:04:21] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /app.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /style.css HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /favicon.svg HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /data/periods.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /data/periods.json HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /data/timetable.js HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /api/timetable HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /api/semesters HTTP/1.1" 200 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /api/exams HTTP/1.1" 501 -
+127.0.0.1 - - [25/Nov/2026 03:04:21] code 404, message Not Found
+127.0.0.1 - - [25/Nov/2026 03:04:21] "GET /.env HTTP/1.1" 404 -
+ok
+test_offsets_alternating_and_merge (test_preview.PreviewTest) ... ok
+test_public_fields_and_golden (test_preview.PreviewTest) ... ok
+test_rejects_permission_extra_asset_or_xml_resource (test_preview_apk.PreviewApkBoundaryTest) ... ok
+test_incomplete_full_term_forms_are_rejected (test_timetable_http.TimetableHttpTest) ... ok
+test_node_reads_synthetic_page_and_matches_golden (test_timetable_http.TimetableHttpTest) ... ✔ Node reads a synthetic timetable over loopback HTTP (34.5252ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 100.3833
+ok
+test_python_reads_synthetic_page_and_matches_golden (test_timetable_http.TimetableHttpTest) ... ok
+test_python_rejects_wrong_record_and_throttle (test_timetable_http.TimetableHttpTest) ... ok
+
+======================================================================
+ERROR: test_auth_mock (unittest.loader._FailedTest)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_auth_mock
+Traceback (most recent call last):
+  File "C:\Program Files\python\lib\unittest\loader.py", line 436, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Program Files\python\lib\unittest\loader.py", line 377, in _get_module_from_name
+    __import__(name)
+  File "D:\My class APP\kege-android\tests\test_auth_mock.py", line 8, in <module>
+    from core_py.auth import AuthError, CaptchaRequired, LoginClient
+  File "D:\My class APP\kege-android\core_py\auth.py", line 44, in <module>
+    from bs4 import BeautifulSoup
+ModuleNotFoundError: No module named 'bs4'
+
+
+======================================================================
+ERROR: test_duplicate_login_form_ids_and_captcha_marker (test_course_request.CourseRequestTest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\My class APP\kege-android\tests\test_course_request.py", line 11, in test_duplicate_login_form_ids_and_captcha_marker
+    from core_py.login_page import parse_login_page
+  File "D:\My class APP\kege-android\core_py\login_page.py", line 5, in <module>
+    from bs4 import BeautifulSoup
+ModuleNotFoundError: No module named 'bs4'
+
+----------------------------------------------------------------------
+Ran 24 tests in 3.456s
+
+FAILED (errors=2)
+Traceback (most recent call last):
+  File "scripts/check_offline.py", line 28, in <module>
+    main()
+  File "scripts/check_offline.py", line 24, in main
+    subprocess.run(command, cwd=str(ROOT), env=environment, check=True)
+  File "C:\Program Files\python\lib\subprocess.py", line 512, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['C:\\Program Files\\python\\python.exe', '-m', 'unittest', 'discover', '-s', 'tests', '-v']' returned non-zero exit status 1.
+```
+
+`python scripts/check_source_untouched.py` 退出码 0，原文：
+
+```text
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+Baseline matches: My class 1e6f890
+Baseline matches: hangyuantong 2c3b7b1
+```
+
+### 遗留
+
+- 当前 Python 全量检查仍受本机缺少 `bs4` 阻塞；应在具备既有依赖的环境重跑，不在本批次联网安装。
+- T-45 仍需用户逐行确认作息表；unit 11 及提醒/导出等依赖时刻的功能不以本批次完成代替确认。
+- T-U1 仍需用户提供脱敏学校页面和参数样本；本批次没有实现任何学校扩展接口。T-02 实体机、正式签名和发布验收未做。

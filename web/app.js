@@ -2,7 +2,7 @@
   "use strict";
   var VIEW_KEY = "snut.view";
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-  var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, settingsTrigger: null};
+  var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, settingsTrigger: null, settings: null, semesters: [], originalSemesterStart: null};
   var POEMS = [
     ["白日依山尽，黄河入海流。", "王之涣《登鹳雀楼》"],
     ["欲穷千里目，更上一层楼。", "王之涣《登鹳雀楼》"],
@@ -109,18 +109,10 @@
     return (date.getDay() + 6) % 7;
   }
   function weekOf(date, startIso) {
-    var delta = dayNumber(date) - dayNumber(parseDate(startIso));
-    return delta < 0 ? 1 : Math.floor(delta / 7) + 1;
+    return window.KegeTimetableData ? window.KegeTimetableData.weekOf(date, startIso) : null;
   }
-  function weekDates(week, startIso) {
-    if (!startIso) return null;
-    var monday = parseDate(startIso);
-    var out = [];
-    for (var i = 0; i < 7; i++) {
-      var d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + (week - 1) * 7 + i);
-      out.push((d.getMonth() + 1) + "/" + d.getDate());
-    }
-    return out;
+  function weekDates(week, startIso, anchorDate, anchorWeek) {
+    return window.KegeTimetableData ? window.KegeTimetableData.datesForWeek(week, startIso, anchorDate, anchorWeek) : null;
   }
   function hueOf(name) {
     var hash = 0;
@@ -175,13 +167,6 @@
     }
     return null;
   }
-  function validPeriods(periods, count) {
-    return Array.isArray(periods) && periods.length >= count && periods.every(function (p) {
-      return Array.isArray(p) && p.length === 2 && p.every(function (t) {
-        return typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
-      });
-    });
-  }
   function todayDate() {
     if (!state.todayIso) return new Date();
     if (state.data.demo) return parseDate(state.todayIso);
@@ -196,8 +181,9 @@
     var elapsed = dayNumber(todayDate()) - dayNumber(state.anchorDate);
     return state.currentWeek + Math.floor((weekdayIndex(state.anchorDate) + elapsed) / 7);
   }
+  // 学期起始日必须遵循校方调课通知，不要用空白周反推；设置仅更新本机计算基准。
   function localSettingsApi(body, method) {
-    var defaults = {backgroundRefresh: false, refreshIntervalHours: 6, campus: "south"};
+    var defaults = {backgroundRefresh: false, refreshIntervalHours: 6, campus: "south", semesterStarts: {}, selectedSemesterId: null};
     try {
       var saved = window.localStorage.getItem("snut.settings");
       var settings = Object.assign({}, defaults, saved ? JSON.parse(saved) : {});
@@ -216,7 +202,19 @@
         if (!Number.isInteger(body.refreshIntervalHours) || body.refreshIntervalHours < 6) return Promise.resolve({status: 400, body: {code: "BAD_REQUEST", error: "\u5237\u65b0\u95f4\u9694\u4e0d\u5f97\u77ed\u4e8e 6 \u5c0f\u65f6"}});
         next.refreshIntervalHours = body.refreshIntervalHours;
       }
-      if (!Object.keys(body).some(function (key) { return key === "campus" || key === "backgroundRefresh" || key === "refreshIntervalHours"; })) {
+      if (Object.prototype.hasOwnProperty.call(body, "semesterStarts")) {
+        if (!body.semesterStarts || typeof body.semesterStarts !== "object" || Array.isArray(body.semesterStarts) ||
+            Object.keys(body.semesterStarts).some(function (id) { return !id || (body.semesterStarts[id] !== null && !window.KegeTimetableData.isValidStart(body.semesterStarts[id])); })) {
+          return Promise.resolve({status: 400, body: {code: "BAD_REQUEST", error: "学期起始日设置无效"}});
+        }
+        next.semesterStarts = body.semesterStarts;
+      }
+      if (Object.prototype.hasOwnProperty.call(body, "selectedSemesterId")) {
+        var known = window.KegeTimetableData.listSemesters(window.localStorage).map(function (item) { return item.id; });
+        if (body.selectedSemesterId !== null && known.indexOf(body.selectedSemesterId) < 0) return Promise.resolve({status: 400, body: {code: "BAD_REQUEST", error: "只能切换到本机已有课表的学期"}});
+        next.selectedSemesterId = body.selectedSemesterId;
+      }
+      if (!Object.keys(body).some(function (key) { return key === "campus" || key === "backgroundRefresh" || key === "refreshIntervalHours" || key === "semesterStarts" || key === "selectedSemesterId"; })) {
         return Promise.resolve({status: 400, body: {code: "BAD_REQUEST", error: "至少需要一个设置项"}});
       }
       window.localStorage.setItem("snut.settings", JSON.stringify(next));
@@ -233,6 +231,22 @@
       return Promise.resolve(window.KegeApi.handle(path, body, method));
     }
     if (path === "/api/settings") return localSettingsApi(body || {}, method);
+    if (path === "/api/semesters" && (!method || method.toUpperCase() === "GET")) {
+      var localSemesters = window.KegeTimetableData.listSemesters(window.localStorage);
+      var localSettings = localSettingsApi({}, "GET");
+      return localSettings.then(function (result) {
+        var currentId = result.body.selectedSemesterId || (state.data && state.data.semesterId) || null;
+        return {status: 200, body: {semesters: localSemesters, currentId: localSemesters.some(function (item) { return item.id === currentId; }) ? currentId : null}};
+      });
+    }
+    if (path.indexOf("/api/timetable?") === 0 && /(?:^|&)cached=1(?:&|$)/.test(path)) {
+      var query = new URL(path, window.location.origin).searchParams, cachedId = query.get("semesterId");
+      var cached = window.KegeTimetableData.loadSnapshot(window.localStorage, cachedId);
+      return Promise.resolve(cached ? {status: 200, body: cached} : {status: 404, body: {code: "NO_SNAPSHOT", error: "本机没有该学期的已同步课表"}});
+    }
+    if (/^\/api\/(exams|grades|profile|plan|elect|evaluate|free_listen|exemption|todo)$/.test(path)) {
+      return Promise.resolve({status: 501, body: {code: "not_implemented", error: "此接口当前未实现"}});
+    }
     var options = {cache: "no-store"};
     if (method) options.method = method;
     if (body != null) {
@@ -281,20 +295,54 @@
     return api("/api/timetable").then(receiveSnapshot, function () { showFatal(null); });
   }
   function start(data) {
+    if (!window.KegeApi && window.KegeTimetableData) window.KegeTimetableData.rememberSnapshot(window.localStorage, data);
     state.data = data;
     state.data.courses = data.courses || [];
     state.data.unit_count = data.unit_count || 11;
-    state.currentWeek = typeof data.current_week === "number" ? data.current_week :
-      (data.semester_start ? weekOf(data.server_today ? parseDate(data.server_today) : new Date(), data.semester_start) : null);
+    state.originalSemesterStart = data.semester_start || null;
+    state.settings = state.settings || {campus: "south", semesterStarts: {}, selectedSemesterId: null};
+    state.semesters = state.semesters || [];
     state.todayIso = data.server_today || "";
     state.localDay = dayNumber(new Date());
     state.anchorDate = todayDate();
+    applySemesterStart();
     state.week = boundedWeek(state.currentWeek || 1, totalWeeks());
     state.renderedWeek = state.currentWeek;
     state.view = readStored(VIEW_KEY, "today") === "week" ? "week" : "today";
     var poem = POEMS[Math.floor(Math.random() * POEMS.length)];
     $("poem").textContent = "今日一句：" + poem[0] + " —— " + poem[1];
     setPage("app"); render();
+    Promise.all([api("/api/settings", null, "GET"), api("/api/semesters", null, "GET")]).then(function (results) {
+      if (state.data !== data || results[0].status !== 200 || results[1].status !== 200) return;
+      state.settings = results[0].body || state.settings;
+      state.semesters = results[1].body && Array.isArray(results[1].body.semesters) ? results[1].body.semesters : [];
+      var selected = state.settings.selectedSemesterId;
+      if (selected && selected !== data.semesterId && state.semesters.some(function (item) { return item.id === selected; })) {
+        api("/api/timetable?semesterId=" + encodeURIComponent(selected) + "&cached=1", null, "GET").then(function (result) {
+          if (result.status === 200) start(result.body);
+          else { state.settings.selectedSemesterId = null; updateSemesterStart(); render(); }
+        });
+      } else { updateSemesterStart(); render(); }
+    }).catch(function () { /* 设置和学期列表离线不可用时，仍展示当前内存课表。 */ });
+  }
+  function currentSemesterKey() {
+    if (!state.data) return "__preview__";
+    var id = state.data.semesterId != null ? state.data.semesterId : state.data.semester_id;
+    return typeof id === "string" && id ? id : "__preview__";
+  }
+  function applySemesterStart() {
+    var key = currentSemesterKey();
+    var starts = state.settings && state.settings.semesterStarts || {};
+    var saved = starts[key];
+    state.data.semester_start = saved || state.originalSemesterStart || null;
+    state.currentWeek = state.data.semester_start ? weekOf(parseDate(state.data.server_today || new Date().toISOString().slice(0, 10)), state.data.semester_start) :
+      (typeof state.data.current_week === "number" ? state.data.current_week : null);
+  }
+  function updateSemesterStart() {
+    applySemesterStart();
+    state.anchorDate = todayDate();
+    state.week = boundedWeek(state.currentWeek || 1, totalWeeks());
+    state.renderedWeek = state.currentWeek;
   }
   function courseButton(course, cls, week) {
     var button = node("button", cls);
@@ -326,7 +374,12 @@
       var card = courseButton(course, "course", week);
       var time = node("span", "course-time");
       time.appendChild(node("strong", null, unitText(course) + "节"));
-      if (validPeriods(state.data.periods, state.data.unit_count)) time.appendChild(node("span", null, state.data.periods[Math.min.apply(null, course.units)][0]));
+      if (window.KegePeriods && course.units.length) {
+        window.KegePeriods.getPeriod(state.settings && state.settings.campus || "south", Math.min.apply(null, course.units)).then(function (period) {
+          if (period && period.start) time.appendChild(node("span", null, period.start + "–" + period.end));
+          else if (period && period.status === "pending_confirmation") time.appendChild(node("span", null, "待用户确认作息时间"));
+        });
+      }
       var body = node("span", "course-body");
       body.appendChild(node("span", "course-name", course.name));
       var room = node("span", "course-room"); room.appendChild(icon("pin")); room.appendChild(node("span", null, course.room || "教室待定")); body.appendChild(room);
@@ -339,7 +392,7 @@
   }
   function renderWeek() {
     var week = state.week, current = effectiveWeek();
-    var dates = weekDates(week, state.data.semester_start);
+    var dates = weekDates(week, state.data.semester_start, todayDate(), effectiveWeek());
     $("week-prev").disabled = week <= 1;
     $("week-next").disabled = week >= totalWeeks();
     $("week-label").textContent = "";
@@ -359,13 +412,13 @@
     table.style.minWidth = dayCount > 5 ? (gridMinWidth(dayCount) + 2) + "px" : "";
     table.appendChild(node("caption", "sr-only", "第 " + week + " 周课表"));
     var colgroup = node("colgroup"); colgroup.appendChild(node("col", "unit-col"));
-    for (var c = 0; c < dayCount; c++) colgroup.appendChild(node("col"));
+    for (var c = 0; c < dayCount; c++) colgroup.appendChild(node("col", c >= 5 ? "weekend-column" : ""));
     table.appendChild(colgroup);
     var head = node("thead"), header = node("tr"), corner = node("th", null, "节");
     corner.setAttribute("scope", "col"); header.appendChild(corner);
     var today = weekdayIndex(todayDate());
     for (var day = 0; day < dayCount; day++) {
-      var th = node("th", week === current && day === today ? "is-today" : ""); th.setAttribute("scope", "col");
+      var th = node("th", (week === current && day === today ? "is-today " : "") + (day >= 5 ? "weekend-column" : "")); th.setAttribute("scope", "col");
       th.appendChild(node("span", null, "周" + WEEKDAYS[day]));
       if (dates) th.appendChild(node("span", "grid-date", dates[day]));
       th.appendChild(node("span", "grid-load", loads[day] ? loads[day] + "节" : "—")); header.appendChild(th);
@@ -375,17 +428,28 @@
     for (day = 0; day < dayCount; day++) matrix[day] = [];
     courses.forEach(function (course) { course.units.forEach(function (unit) { matrix[course.day][unit] = course; }); });
     var tbody = node("tbody");
-    for (var unit = 0; unit < state.data.unit_count; unit++) {
+    for (let unit = 0; unit < state.data.unit_count; unit++) {
       var tr = node("tr", [1,3,5,7].indexOf(unit) !== -1 ? "unit-divider" : "");
       var rowhead = node("th", null, String(unit + 1)); rowhead.setAttribute("scope", "row");
-      if (validPeriods(state.data.periods, state.data.unit_count)) {
-        var label = "第" + (unit + 1) + "节 " + state.data.periods[unit].join("–"); rowhead.title = label; rowhead.setAttribute("aria-label", label);
+      if (window.KegePeriods && state.settings) {
+        var campus = state.settings.campus || "south";
+        window.KegePeriods.getPeriod(campus, unit).then(function (period) {
+          if (period && period.status === "pending_confirmation") {
+            rowhead.title = "第" + (unit + 1) + "节 · 待用户确认";
+            rowhead.setAttribute("aria-label", rowhead.title);
+            rowhead.appendChild(node("span", "unit-pending", "待确认"));
+            return;
+          }
+          if (!period || !period.start) return;
+          var label = "第" + (unit + 1) + "节 · " + period.label + " " + period.start + "–" + period.end;
+          rowhead.title = label; rowhead.setAttribute("aria-label", label);
+        });
       }
       tr.appendChild(rowhead);
       for (day = 0; day < dayCount; day++) {
         var course = matrix[day][unit];
         if (course && unit > 0 && matrix[day][unit - 1] === course) continue;
-        var td = node("td", week === current && day === today ? "is-today" : "");
+        var td = node("td", (week === current && day === today ? "is-today " : "") + (day >= 5 ? "weekend-column" : ""));
         if (course) {
           var span = 1;
           while (unit + span < state.data.unit_count && matrix[day][unit + span] === course) span++;
@@ -443,14 +507,33 @@
     $("settings-error").hidden = true;
     $("settings-error").textContent = "";
     $("campus-select").disabled = true;
+    $("semester-select").disabled = true;
+    $("semester-start").disabled = true;
     $("settings-save").disabled = true;
     $("settings-dialog").hidden = false;
     $("app").inert = true;
     $("settings-cancel").focus();
-    api("/api/settings", null, "GET").then(function (result) {
-      if (result.status !== 200 || !result.body || ["south", "north"].indexOf(result.body.campus) < 0) {
+    Promise.all([api("/api/settings", null, "GET"), api("/api/semesters", null, "GET")]).then(function (results) {
+      var result = results[0], semesterResult = results[1];
+      if (result.status !== 200 || !result.body || ["south", "north"].indexOf(result.body.campus) < 0 || semesterResult.status !== 200) {
         throw new Error(result.body && result.body.error || "设置读取失败");
       }
+      state.settings = result.body;
+      state.semesters = semesterResult.body && Array.isArray(semesterResult.body.semesters) ? semesterResult.body.semesters : [];
+      var select = $("semester-select"); select.textContent = "";
+      if (!state.semesters.length) {
+        var empty = node("option", null, "暂无本地学期记录"); empty.value = ""; select.appendChild(empty); select.disabled = true;
+      } else {
+        state.semesters.forEach(function (semester) {
+          var option = node("option", null, semester.label); option.value = semester.id; select.appendChild(option);
+        });
+        var selected = state.settings.selectedSemesterId || currentSemesterKey();
+        if (!state.semesters.some(function (item) { return item.id === selected; })) selected = state.semesters[0].id;
+        select.value = selected; select.disabled = false;
+      }
+      var key = select.disabled ? currentSemesterKey() : select.value;
+      $("semester-start").value = (state.settings.semesterStarts || {})[key] || (key === currentSemesterKey() ? state.data.semester_start || "" : "");
+      $("semester-start").disabled = false;
       $("campus-select").value = result.body.campus;
       $("campus-select").disabled = false;
       $("settings-save").disabled = false;
@@ -470,7 +553,12 @@
   function saveSettings() {
     var button = $("settings-save");
     button.disabled = true;
-    api("/api/settings", {campus: $("campus-select").value}, "POST").then(function (result) {
+    var starts = Object.assign({}, state.settings && state.settings.semesterStarts || {});
+    var semesterId = $("semester-select").disabled ? null : $("semester-select").value;
+    var key = semesterId || currentSemesterKey();
+    if ($("semester-start").value) starts[key] = $("semester-start").value;
+    else delete starts[key];
+    api("/api/settings", {campus: $("campus-select").value, semesterStarts: starts, selectedSemesterId: semesterId}, "POST").then(function (result) {
       if (result.status !== 200) {
         var error = $("settings-error");
         error.textContent = result.body && result.body.error || "校区设置保存失败";
@@ -478,7 +566,13 @@
         button.disabled = false;
         return;
       }
+      state.settings = result.body;
       closeSettings();
+      if (semesterId && semesterId !== currentSemesterKey()) {
+        api("/api/timetable?semesterId=" + encodeURIComponent(semesterId) + "&cached=1", null, "GET").then(function (table) {
+          if (table.status === 200) start(table.body);
+        });
+      } else { updateSemesterStart(); render(); }
     }).catch(function () {
       var error = $("settings-error");
       error.textContent = "设置保存失败，请稍后重试";
@@ -559,6 +653,10 @@
     $("fatal-retry").addEventListener("click", boot);
     $("settings-cancel").addEventListener("click", closeSettings);
     $("settings-save").addEventListener("click", saveSettings);
+    $("semester-select").addEventListener("change", function () {
+      var key = $("semester-select").value;
+      $("semester-start").value = (state.settings && state.settings.semesterStarts || {})[key] || "";
+    });
     $("settings-dialog").addEventListener("click", function (event) {
       if (event.target.hasAttribute("data-close-settings")) closeSettings();
     });
@@ -612,6 +710,27 @@
     $("week-prev").addEventListener("click", function () { changeWeek(state.week - 1); });
     $("week-next").addEventListener("click", function () { changeWeek(state.week + 1); });
     $("week-label").addEventListener("click", resetWeek); $("week-reset").addEventListener("click", resetWeek);
+    var weekTouch = null;
+    $("pane-week").addEventListener("touchstart", function (event) {
+      if (event.touches.length !== 1) { weekTouch = null; return; }
+      var touch = event.touches[0];
+      if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) { weekTouch = null; return; }
+      weekTouch = {x: touch.clientX, y: touch.clientY, inGrid: $("grid-scroll").contains(event.target)};
+    }, {passive: true});
+    $("pane-week").addEventListener("touchend", function (event) {
+      if (!weekTouch || event.changedTouches.length !== 1) return;
+      var touch = event.changedTouches[0], dx = touch.clientX - weekTouch.x, dy = touch.clientY - weekTouch.y;
+      var fromGrid = weekTouch.inGrid;
+      weekTouch = null;
+      if (Math.abs(dx) < 56 || Math.abs(dy) > 72) return;
+      var grid = $("grid-scroll");
+      if (fromGrid && grid.scrollWidth > grid.clientWidth + 1) {
+        if (dx < 0 && grid.scrollLeft + grid.clientWidth < grid.scrollWidth - 2) return;
+        if (dx > 0 && grid.scrollLeft > 1) return;
+      }
+      changeWeek(state.week + (dx < 0 ? 1 : -1));
+    }, {passive: true});
+    $("pane-week").addEventListener("touchcancel", function () { weekTouch = null; }, {passive: true});
     $("sheet-close").addEventListener("click", closeSheet);
     $("sheet").addEventListener("click", function (event) { if (event.target.hasAttribute("data-close")) closeSheet(); });
     document.addEventListener("focusin", function (event) {

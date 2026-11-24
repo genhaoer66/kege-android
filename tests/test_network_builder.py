@@ -22,7 +22,9 @@ class NetworkBuilderTests(unittest.TestCase):
         self.assertLess(html.index("/native/bootstrap.js"), html.index('src="/app.js"'))
         self.assertIn("data/periods.js", PREVIEW_ASSETS)
         self.assertIn("data/periods.json", PREVIEW_ASSETS)
+        self.assertIn("data/timetable.js", PREVIEW_ASSETS)
         self.assertIn('src="/data/periods.js"', html)
+        self.assertIn('src="/data/timetable.js"', html)
 
     def test_t04_page_explains_manual_test_and_does_not_autosubmit(self):
         html = network_index(t04=True)

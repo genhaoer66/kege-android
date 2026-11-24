@@ -10,8 +10,9 @@ test("Android store uses the storage bridge, never the HTTP transport bridge", a
     NativeStorage: {
       loadCredentials() { calls.push("loadCredentials"); return '{"username":"fixture-user","password":"mock-only"}'; },
       saveCredentials(username, password) { calls.push(["saveCredentials", username, password]); return true; },
-      saveSnapshot(json, updatedAt) { calls.push(["saveSnapshot", JSON.parse(json), updatedAt]); return true; },
-      loadSnapshot() { calls.push("loadSnapshot"); return '{"courses":[]}'; },
+      saveSnapshot(json, updatedAt, semesterId) { calls.push(["saveSnapshot", JSON.parse(json), updatedAt, semesterId]); return true; },
+      loadSnapshot(semesterId) { calls.push(["loadSnapshot", semesterId]); return '{"semesterId":"fixture-term","courses":[]}'; },
+      listSemesters() { calls.push("listSemesters"); return '[{"id":"fixture-term","label":"fixture-term"}]'; },
       getSettings() { calls.push("getSettings"); return '{"backgroundRefresh":false,"campus":"south"}'; },
       setSettings(json) { calls.push(["setSettings", JSON.parse(json)]); return true; },
       clearCredentials() { calls.push("clearCredentials"); return true; },
@@ -22,8 +23,9 @@ test("Android store uses the storage bridge, never the HTTP transport bridge", a
   const store = createAndroidStore(root);
   assert.deepEqual(store.loadCredentials(), {username: "fixture-user", password: "mock-only"});
   await store.saveCredentials("fixture-user", "mock-only");
-  await store.saveSnapshot({courses: []}, "fixture-time");
-  assert.deepEqual(await store.loadSnapshot(), {courses: []});
+  await store.saveSnapshot({semesterId: "fixture-term", courses: []}, "fixture-time", "fixture-term");
+  assert.deepEqual(await store.loadSnapshot("fixture-term"), {semesterId: "fixture-term", courses: []});
+  assert.deepEqual(await store.listSemesters(), [{id: "fixture-term", label: "fixture-term"}]);
   assert.deepEqual(await store.getSettings(), {backgroundRefresh: false, campus: "south"});
   await store.setSettings({backgroundRefresh: false, campus: "north"});
   await store.clear();
