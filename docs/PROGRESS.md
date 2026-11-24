@@ -1,0 +1,346 @@
+# 课格进度与验收
+
+## 当前状态（2026-11-25）
+
+- T-04 真机认证与 EAMS 会话决策门曾由用户本人手动验证通过；本轮 ADB 只读截屏看到的是 T-04 空白登录表单，未读取输入内容、课表或 Cookie，也未发起请求。当前画面不能作为本轮重新认证成功的证据。
+- T-22 三层会话恢复与 T-34/T-35 最小退出清理流程已完成本机 mock/Android Emulator 回归；本轮在最新源码重建网络 mock APK 并再次通过，包括登录、Cookie 重用、CAS 静默 SSO、凭据回退、断网快照、退出清理和手动验证码 UI。
+- 本轮离线检查：金标准 3 份与作息校验通过；完整 `python scripts/check_offline.py` 因缺少 Python 包 `bs4` 在 unittest 阶段失败（两处导入错误）。独立 Node 全回归 45/45 通过，作息相关 Python/回环/构建器测试 11/11 通过；`python scripts/check_source_untouched.py` 两个基线匹配。完整原始输出见本文末尾 2026-11-25 记录。
+- 本轮网络 mock APK SHA-256：`3090EF47D0982AD5D1AF194719C638F8203A7EE81CC606711443272393F41C36`。仅用于 emulator，不能用于真实账号或生产。
+- 本轮重新构建离线预览 APK，SHA-256：`EF575BE5447700896DE9BBAF721CC84E656E01C8D4F2E9C4162F26FFE9BE5E5F`；在 `emulator-5558` / API 34 飞行模式冷启动验收通过，状态恢复至测试前。真实手机未安装此包。
+- 已新增架构、隐私、威胁/安全、贡献、发行说明与本地测试报告草稿。T-90 本地测试记录已补；T-91/92 仍是初步文档审计，不等同完整历史扫描、独立安全审计或发布文档最终验收。
+- T-45：已转录，待用户逐行确认。T-02 离线预览实体机验收（ADB 安装尝试被 Android 拒绝）、T-10 完整范围评审、T-U1 脱敏教务样本、T-91/92 最终审计、T-93 正式签名发布验收仍未完成。没有访问真实学校接口、没有代用真实凭据，未签到、答题或提交教务操作。
+
+以下为按时间追加的历史阶段记录；各阶段的未完成状态按其记录日期理解，后续更新以本文末尾的新记录为准。
+
+## 阶段日志：离线契约、解析对照与边界核验
+
+- 推进方式：已有授权范围内不等待阶段批准；模拟结果和真机结果分别记录。真实校方行为不猜、不代测。
+- `contract/API.md` 记录已实现的离线课表接口、字段和预留接口。T-10 尚未完成，预留接口的正式请求、响应和错误协议不算验收。
+- `web/native/parse_timetable.js` 是纯文本解析器，未接入 APK。`preview.js` 与 `empty.js` 两份虚构样例与 Python 金标准逐字段一致；覆盖周次和节次偏移、单双周、缺少常规课程的空课表、多教师和合并。不是正式课表同步验收。
+- 增加请求桩回归：重复表单 ID 与验证码标记、课表页内部记录 ID、整学期 `startWeek` 空串、不发送 `project.id`、限流响应拒绝。独立协议模拟服务和 Android HTTPS/HTTP 联调没有跑通，T-11、T-12、T-03 不标完成。
+- `python scripts/check_offline.py`：`Golden matches Python parser: empty.json`、`Golden matches Python parser: preview.json`；Python `Ran 6 tests` / `OK`；Node `tests 9`、`pass 9`、`fail 0`。`node --check web/app.js` 退出码 0。
+- `python scripts/check_source_untouched.py`：`Baseline matches: My class 1e6f890`、`Baseline matches: hangyuantong 2c3b7b1`。核对 HEAD 与可见工作区状态；不读取计划目录或 Git 忽略文件的内容。
+- `python scripts/build_apk.py --clean`：`Verifies`，v3 为 `true`。重新检查 `dist/kege-preview.apk`：包名 `com.kege.snut`、最低 API 29、目标 API 34、无声明权限。此次重建只验签名与元信息，没有重新验收设备交互。
+- 下一独立工作项：完成本地模拟服务和独立联调包，运行 Android HTTPS/HTTP 与 Cookie 回归。已有离线 APK 不承载真实登录；T-04 只记录真实设备可验证的结果。
+
+## 2026-11-24：T-03 本地网络协议模拟
+
+- 新增 `proto/loopback.py`、`proto/check_loopback.py`，主机回环测试 5 项通过。命令和输出见 [原型验证记录](PROTO-RESULT.md)。
+- 重跑 `python scripts/check_offline.py`：Python `Ran 6 tests` / `OK`，Node `pass 9` / `fail 0`。`python scripts/check_source_untouched.py` 两个基线均匹配。
+- 状态：主机模拟已完成，Android 仍待独立联调包，不以 Python 验证代替设备验证。尚未进行校方联调，也未替换离线包。
+
+## 2026-11-24：Android 离线冷启动自动验收
+
+- `adb -s emulator-5558 install -r dist/kege-preview.apk`：`Performing Streamed Install`、`Success`。安装包无声明权限。
+- `python scripts/check_android_preview.py emulator-5558`：`PASS API 34 airplane-mode cold launch: preview labels and two sample courses`。脚本验证飞行模式已开启、强制停止后启动、样例标记与两门课程按钮；退出后恢复原飞行模式。
+- 一次初始 UI 导出退出码为 137；手工观察到首个界面树未包含 WebView 文本。脚本改为在限定时间内重试并清除旧导出；最终检查通过。
+- 回归：`python scripts/check_offline.py` 的 Python `Ran 6 tests` / `OK`、Node `pass 9` / `fail 0`；两份只读仓库基线匹配。
+- 这次完成的是 T-02 离线预览补测，不是 T-03 的 Android TLS / Cookie 验收。独立联调 APK 尚未生成，USB 真机及真实校方联调仍未验收。
+
+## 2026-11-24：T-10 客户端契约草案补齐
+
+- `contract/API.md` 定义 15 个客户端路径的请求、响应、稳定错误码、验证码生命周期和缓存降级规则。仅离线课表端点已经实现；其余是应用层提案，不是校方接口或字段。教务查询目前仅约定通用纯文本展示结构。
+- 回读检查：`Contract read-back: 15 routes, captcha limit and upstream failure documented`。本阶段是契约文档核对，不代表任何新增端点通过，T-10 最终评审未记录。
+- 核实上一轮的 `tests/mock_timetable.py` 不存在；转入合成课表 HTTP 验证。先做课表，不把主机 TLS 或四表单请求桩算作完整的 T-11 登录模拟。
+
+## 2026-11-24：T-11 合成课表 HTTP 回归
+
+- `tests/mock_school/timetable.py` 仅绑定 `127.0.0.1` 随机端口。Python 基准和 Node 测试客户端各自读取虚构记录号、提交整学期查询，再对照同一份金标准；未加入 APK。
+- 检查漏传 `startWeek`、误填 `startWeek=1`、误传 `project.id`、记录号错误和限流。错误不会被 Python 课表客户端作为有效响应接受。Node 的此次验证覆盖查询成功与解析，不代表 JS 会话客户端已实现。
+- `python scripts/check_offline.py`：`Ran 10 tests` / `OK`（其中一个用例启动 Node HTTP 测试，`pass 1` / `fail 0`）；其余 Node 回归 `pass 9` / `fail 0`；两份 goldens 都匹配。`python scripts/check_source_untouched.py`：两份只读项目基线均匹配。
+- T-11 的课表段已验证；认证、验证码续交和跨协议整轮流程尚未完整验收。ADB 当前只看到两个模拟器，没有 USB 真机。下一步补金标准的已知边界与复验离线包。
+
+## 2026-11-24：T-12 补齐合成边界与认证传输回归
+
+- `contract/fixtures/gap.js` / `contract/golden/gap.json` 新增中间无常规课的场景，周次保留 `[1, 3]`，不输出推断的假期或日期。预览包仍使用原有虚构课表。
+- `core_py/auth_http.py` 只升级完全匹配的认证主机与默认明文端口；不再在证书失败时禁用校验重试。`tests/test_auth_transport.py` 使用内存传输桩，不访问任何外部地址，也未修改原项目。此结果不替代真实 302 或 Android 联调。
+- `python scripts/check_offline.py`：三份 goldens 匹配；Python `Ran 12 tests` / `OK`；Node HTTP `pass 1`，其余 Node `pass 10`，无失败。主机回环 TLS/Cookie 5 项复跑通过；源项目与参考项目基线匹配。
+- 正式样本验证仍待脱敏材料。六项已知问题现在有离线回归覆盖，不记为真实校方行为验证。
+
+## 2026-11-24：T-02 离线 APK 重建复验
+
+- `python scripts/build_apk.py --clean`：`Verifies`、签名 v3 `true`。`aapt2 dump permissions` 只输出 `package: com.kege.snut`；`dump badging`：`0.1.0-preview`、最低 API 29、目标 API 34。
+- `adb -s emulator-5558 install -r dist/kege-preview.apk`：`Success`。`python scripts/check_android_preview.py emulator-5558`：`PASS API 34 airplane-mode cold launch: preview labels and two sample courses`。
+- APK SHA-256：`c1edde84146c01f4361cc6e3a0492fead71d4ac3d6a1ce244d3b6d49a39f519d`。此包为离线调试预览，不含账号入口或真实同步。下一步把包边界检查固化为构建门槛，真机项单列。
+
+## 2026-11-24：离线包构建门槛与待验收项
+
+- `scripts/build_apk.py` 在替换 `dist/kege-preview.apk` 前检查包名、无声明权限、无 XML 配置资源、资产路径及字节与白名单一致；校验未通过时不覆盖现有包。
+- `python scripts/check_offline.py`：三份金标准匹配，Python `Ran 13 tests` / `OK`，Node HTTP `pass 1`，其余 Node `pass 10`，均无失败。构建门槛单测覆盖额外权限、额外资产和 XML 配置资源的拒绝。
+- 重建输出 `Verifies`、`PASS offline APK boundary: expected package, zero permissions, exact preview assets`。模拟器重装 `Success`，API 34 飞行模式冷启动再次 `PASS`。当前 APK SHA-256：`52a807bce7cd354723e2a1a53aa396608eba0178e3574cfb2675fd72ca24750a`，上节哈希仅对应上一份构建。
+
+| 尚未验收 | 所需条件 | 判定方式 |
+|---|---|---|
+| T-02 实体机 | Android 10 或更新的手机 | 安装离线预览，打开「今日」，翻周、进课程详情再返回，开启飞行模式后冷启动。此项不需要账号。 |
+| T-03 Android 网络 | 独立的本地联调构建；此前网络清单写入被拒，未生成该包 | 在 Android 上验证回环 TLS、Cookie 与明文放行范围。主机的 5 项通过不计入此项。 |
+| T-04 实体机决策门 | T-03 Android 验证完成，且已有可手动操作的最小联调页 | 仅由用户在本人手机操作；不向 agent 提供凭据。 |
+| T-45 作息数据 | 用户逐行确认转录表 | 已转录，待用户逐行确认；确认前不标为验收完成。 |
+| T-U1 教务样本 | 用户提供符合脱敏要求的样本 | 未收到样本，不推测接口或字段。 |
+
+下一独立工作项是 T-11 的本地认证模拟，随后再汇总合成工作流；不需要为已验证的离线阶段逐项审批。
+
+## 2026-11-24：T-11 本地认证与验证码回归
+
+- 新增 `tests/mock_school/auth.py` 与 `tests/test_auth_mock.py`。服务只监听本机回环，认证端和教务端使用不同的本地主机名与随机端口；没有 hosts 文件、外部 DNS、学校域名或真实账号。
+- 模拟认证页包含四套重复 `cllt`、虚构 `execution`/`lt`/AES 盐和按需验证码图片。成功路径返回 CAS 票据，教务端签发带域名和路径的会话 Cookie；失败路径只返回虚构错误页面。
+- 四项通过：账号密码提交后到达教务端并持久化域名 Cookie；启用验证码时无验证码先拒绝、手动提供虚构答案后成功；错误用户抛出 `AuthError` 且不写会话文件；提交的密码字段不是明文且可验证为 Base64 密文。没有把验证码识别结果扩展成自动短信或真实登录。
+- `python scripts/check_offline.py`：三份 golden 匹配；Python `Ran 17 tests` / `OK`；Node `pass 10` / `fail 0`。主机回环 TLS/Cookie 5 项通过，`check_source_untouched.py` 两个基线匹配。此结果只完成本地模拟，不代表 Android 或真实校方验收。
+- 夹具中的 80→443 行为仍由 `tests/test_auth_transport.py` 的精确主机改写单测覆盖；没有在系统 80 端口监听，也没有发起真实认证请求。
+
+下一阶段继续做 JS 侧会话协议的纯本地实现前审计；Android 网络包仍与离线预览隔离，未因本地 Python 通过而标记 T-03。
+
+## 2026-11-24：T-20/T-22 JS 协议层本地回归
+
+- 新增 `web/native/crypto.js`：Web Crypto AES-CBC/PKCS7，使用 64 位随机前缀、16 位随机 IV；不保存密码，随机源可注入测试替身。
+- 新增 `web/native/session.js`：可注入原生请求函数的协议编排层，包含重复 `cllt` 的登录页解析、认证主机默认 80 端口升级、限速、验证码挑战/过期状态、`ids` 提取、`startWeek=""` 和不发送 `project.id`。Cookie 不由 JS 复制，留给原生传输层。
+- `tests/crypto.test.js` 3 项和 `tests/session.test.js` 4 项通过。会话测试使用虚构域名与内存响应，不发起网络请求；Python 端仍有双端口回环认证模拟。
+- `python scripts/check_offline.py`：三份 golden 匹配；Python `Ran 17 tests` / `OK`；Node `pass 17` / `fail 0`。主机回环 TLS/Cookie 5 项通过，两个只读仓库基线匹配，`git diff --check` 无输出。
+- 阶段边界：JS 协议层尚未接入 `NativeBridge` 或 `NativeApi`，没有 Android 网络权限/明文策略，不能标记 T-03/T-24/T-30；离线预览包不变。
+
+下一项进入原生侧最小请求桥设计与静态编译检查，但仍保持测试网络配置与离线预览 APK 分离。
+
+## 2026-11-24：T-30 原生桥隔离编译
+
+- 新增 `android/network/src/com/kege/snut/NativeBridge.java` 和说明文件。桥接 API 为异步 `req(id, method, url, body, referer, headersJson)`，使用固定 60 秒连接/读取超时、受限线程池、显式不自动跟随重定向，响应体以 Base64 回调给 JS；不解析页面、不保存凭据。
+- 新增 `scripts/check_native_bridge.py`。命令：设置 `JAVA_HOME=D:\AndroidDev\jdk-17`、`ANDROID_HOME=D:\AndroidDev\sdk` 后运行 `python scripts/check_native_bridge.py`，输出 `PASS isolated NativeBridge javac/API 34 compile`。
+- 隔离证明：`python scripts/build_apk.py --clean` 输出 `Verifies` 和 `PASS offline APK boundary: expected package, zero permissions, exact preview assets`；模拟器重装 `Success`，飞行模式冷启动 `PASS API 34 airplane-mode cold launch: preview labels and two sample courses`。本次离线 APK SHA-256：`4414c158256f1fa7243346ee26d610c1a4532089e551adfbcff6407dab5d345a`。
+- 全量回归：Python `Ran 17 tests` / `OK`；Node `pass 17` / `fail 0`；主机回环 TLS/Cookie 5 项通过；两个只读仓库基线匹配。网络桥只完成 API 34 编译，未装入 APK，未在 Android 上发请求，因此 T-03/T-30/T-35 仍不标完整验收。
+
+下一步是给原生桥补独立的本机 HTTP 传输验证和 JS 回调适配；仍不能把它接入无权限离线预览或访问真实学校系统。
+
+## 2026-11-24：T-03/T-30 Android 回环网络探针
+
+- 新增隔离的 `android/network_probe/`、`scripts/build_network_probe.py`、`scripts/check_android_probe.py` 和 `proto/android_probe_server.py`。探针包不是离线预览包，仅使用虚构本机 HTTP 端点和 `INTERNET`/明文测试权限。
+- 首次探针结果 404 是测试页重复拼接尾斜杠造成的夹具错误；修正后重新构建、签名、安装并通过 `python scripts/check_android_probe.py emulator-5558 3695`：`PASS Android NativeBridge HTTP callback and Secure-cookie filtering`。UI 树实际观测到 `plain_probe: true`、`secure_probe: false`。
+- 这证明 Android API 34 模拟器中的异步回调、HTTP 本地请求及 Secure Cookie 过滤。没有使用学校域名、账号、证书或系统 80 端口。探针服务已停止。
+- 探针包 SHA-256：`8a27a9da750ea752162ee8f8d407b82c8edf816cfe2e03bff120c36eeefc6e3`；包名 `com.kege.snut.probe`，最低 API 29、目标 API 34，仅含 `android.permission.INTERNET`。离线预览包仍无权限，未被修改。
+- 全量回归：Python `Ran 17 tests` / `OK`；Node `pass 22` / `fail 0`；独立桥编译通过；源项目与参考项目基线匹配。探针是本地合成验收，不等于真实校方联调或实体机验收。
+
+下一项实现 JS 侧 `NativeBridge` 请求适配器和 API 注入的独立单测；完成后再决定是否补 Cookie 持久化与本地缓存，离线预览继续隔离。
+
+## 2026-11-24：T-03 Android 回环验收与本机凭据存储加密
+
+- 补齐 `scripts/build_network_probe.py`、`scripts/probe_certificates.py`、`scripts/check_android_probe.py`、`proto/android_probe_server.py` 与探针网络资源。短期测试 CA/私钥只位于 ignored `build/`，Android 回环服务只绑定主机 `127.0.0.1`；未访问学校网络/账号，未修改系统 CA。
+- `python scripts/build_network_probe.py --openssl 'C:\Program Files\Git\usr\bin\openssl.exe'`：签名输出 `Verifies`，探针 APK 创建成功。
+- `python scripts/check_android_probe.py emulator-5558`：`PASS Android NativeBridge HTTP/TLS callback, redirect, Cookie policy and persistent storage probe`。API 34 模拟器测试 SAN/受限 CA、HTTPS→HTTP 302、Secure 与 path Cookie 行为、强停重启存储恢复和清理。首次路径用例失败是测试路径与 Cookie Path 不一致，改为 `/secure/set-scoped` 后通过。
+- `PersistentCookieStore` 改为 Android Keystore AES-GCM 加密 SharedPreferences 记录，退出删除密文和对应 Keystore key；探针断言 Cookie/凭据虚构值不出现在存储明文。功能已通过模拟器测试，仍不等同完整隐私审计。
+- Python 全回归：`Ran 17 tests` / `OK`。Node：`tests 31` / `pass 31` / `fail 0`；新增仅验证码成功后保存凭据、缓存降级为 stale、未知学期 ID 时不发课表请求的单测。`python scripts/check_native_bridge.py`：`PASS isolated NativeBridge javac/API 34 compile`。
+- 离线包：`python scripts/build_apk.py --clean` 签名输出 `Verifies` 与 `PASS offline APK boundary: expected package, zero permissions, exact preview assets`；重装 `Success`；`python scripts/check_android_preview.py emulator-5558`：`PASS API 34 airplane-mode cold launch: preview labels and two sample courses`。SHA-256：`ccd6c97dcd7c6862b775c4e799c0cb40ecbf7e9631f6fc0f9e39c2cc1d60fbae`。
+- `python scripts/check_source_untouched.py`：`Baseline matches: My class 1e6f890`、`Baseline matches: hangyuantong 2c3b7b1`。`git diff --check` 无输出；抽取探针 HTML 内联 JS 后 `node --check` 通过。
+- 状态：T-03 本地 Android 网络 mock 已通过；T-30 仅桥传输探针通过。T-31/T-32 加密/重启恢复及 T-33/T-34 存储探针的底层行为已覆盖，但无正式网络 App 集成，不将这些任务整体标为完成。另一设备为 Android 9 / API 28，低于 minSdk 29，未安装。T-04 仍需用户本人在兼容设备完成真实网络决策；agent 不访问学校系统或凭据。
+
+### 下一步与依赖项
+
+1. 实现仅使用虚构域名/本地 mock 的网络交互壳与登录/验证码界面；构建时不得写入真实学校地址或凭据。
+2. 真实验收需 Android 10+ 设备；当前 Android 9 / API 28 设备不兼容。
+3. 课表同步还需要真实学期记录、脱敏页面样本；在用户提供前不得臆造。作息表图片未提供，所有时刻相关功能继续不做。
+## 2026-11-24：网络联调壳与 T-04 手动验证包
+
+- 新增独立 `dist/kege-network.apk` 本机 mock 包和 `dist/kege-t04-test.apk` 手动验证包；两包与离线预览完全分离。网络包只声明 INTERNET；T-04 包包名 `com.kege.snut.t04test`，最低 API 29、目标 API 34，只声明 INTERNET，Android 明文配置仅对 EAMS 域名开放；未打包测试 CA。
+- T-04 包使用专门的 `web/native/t04_login.html`，没有 `app.js` 和课表 UI。启动只显示手动登录表单，不自动连接；只有用户点击按钮后才走认证 HTTPS 与教务 HTTP SSO。通过时只显示会话建立结果，不请求课表；T-04 使用内存 Cookie、成功/失败后清理，不注入 NativeStorage，因此不保存账号、密码或 Cookie。构建脚本只把两个固定 endpoint 编译进独立测试 APK，构建过程本身没有访问网络。
+- 手动操作说明：[docs/T04-真机联调操作.md](T04-真机联调操作.md)。T-04 真正验收仍未完成：本机只有模拟器，未向真实系统提交任何请求；用户需在 Android 10+ 实体设备亲自测试并仅回复“成立/不成立+非敏感现象”。
+- `python scripts/build_network_apk.py --variant mock`：签名 `Verifies`；`PASS isolated network mock APK build: signed, assets and permission boundary verified`。安装 API 34 模拟器 `Success`，虚构账号/密码和验证码 `2468` 的 CAS→EAMS 登录、302、Cookie、虚构课表解析成功；强停重启后显示旧缓存“离线缓存”标记。只连接回环服务，没有真实凭据/学校请求。
+- `python scripts/build_network_apk.py --variant t04`（提供经过校验的构建环境变量）：签名 `Verifies`；`PASS isolated T-04 manual validation APK build: signed, assets and permission boundary verified`，并输出 `Manual test package only; this build command made no network requests.` `aapt2 dump permissions`：`package: com.kege.snut.t04test`、`uses-permission: name='android.permission.INTERNET'`。API 34 模拟器安装 `Success`、启动 `Status: ok`；人工截图确认单独登录页已显示。没有点击登录。
+- T-04 APK SHA-256：`B135DAABA56D3BF419C821D8B4712EBB702EFCB5387FD6772FA69BFC61939D3A`。本机 mock APK SHA-256：`2786B755EF6C28E4605ADDE4EE7B8F44002A5221BD2EC43FBEBEEF846495B3A`。
+- 离线包重新构建：签名 `Verifies`；`PASS offline APK boundary: expected package, zero permissions, exact preview assets`；API 34 飞行模式冷启动 `PASS API 34 airplane-mode cold launch: preview labels and two sample courses`；权限输出仅 `package: com.kege.snut`。SHA-256：`47480499E9AA5C166AB276011A5AF03AD4D8F665AA8FBB1D95E525FD278CB49F`。
+- 回归：`python scripts/check_offline.py`：Python `Ran 19 tests` / `OK`，Node `tests 34` / `pass 34` / `fail 0`；`python scripts/check_native_bridge.py`：`PASS isolated NativeBridge javac/API 34 compile`；`python scripts/check_android_probe.py emulator-5558`：`PASS Android NativeBridge HTTP/TLS callback, redirect, Cookie policy and persistent storage probe`；`python scripts/check_source_untouched.py`：源 `1e6f890`、参考 `2c3b7b1` 基线匹配；`git diff --check` 无输出。
+- 当前门槛：按计划 T-04 必须由用户在 Android 10+ 实体机完成真实环境验证。未收到结果前，不把本机 mock 记作校方验收，也不越过该决策门继续依赖 T-04 的阶段。
+
+## 2026-11-24：T-04 实体设备安装与冷启动
+
+- ADB 识别到实体设备：序列号 `10AE5319ML000D4`，品牌 `vivo`，型号 `V2339FA`，设备 `PD2339`，Android `14` / API `34`；满足 T-04 的最低 API 29 要求。
+- `dist/kege-t04-test.apk` SHA-256 为 `B135DAABA56D3BF419C821D8B4712EBB702EFCB5387FD6772FA69BFC61939D3A`，与构建记录一致。首次流式安装被系统返回 `INSTALL_FAILED_ABORTED: User rejected permissions`；改用非流式 ADB 安装后返回 `Success`，未修改手机安全设置。
+- 启动 `com.kege.snut.t04test` 成功，焦点 Activity 为 `com.kege.snut.NetworkActivity`，进程正常存活。实体机冷启动页面显示 T-04 手动验证说明、空学号/密码输入框和“验证认证与教务会话”按钮；启动阶段无崩溃，未发现认证/教务网络请求。
+- 本步骤未点击登录按钮、未输入任何账号/密码/验证码。真实 T-04 决策门仍由用户本人手动完成；只需回复“成立”，或回复“不成立：<不含账号、密码、验证码的现象>”。
+
+
+## 2026-11-24：T-04 实体认证失败诊断与验证码流程修正
+
+- 用户反馈真机显示认证未通过。通过 ADB 仅检查当前页面，确认应用回到了验证码表单并显示通用认证失败提示；该提示是客户端对响应内容的归类，不能据此断定真实账号/密码错误。应用仍正常运行。
+- 诊断时抓取的临时页面图含用户输入内容，仅用于识别错误提示；未抄录或写入日志，诊断完成后删除本地图片。没有自动重新提交任何认证请求。
+- 对照只读源实现与 T-04 代码发现两项协议差异：T-04 原先获取验证码后才刷新含一次性 execution/salt 的登录表单，验证码图片与提交参数可能不配套；另未发送认证请求所需的 Referer / Origin 头。
+- 已修正验证码流程：先刷新表单、再取验证码图片，并将同一组一次性参数用于验证码提交；获取验证码加入缓存绕过参数。补齐认证头，并在失效挑战时清空页面中的旧验证码及密码，避免误重试旧挑战。测试断言覆盖请求顺序、一次性参数及认证头。
+- 完整离线回归：scripts/check_offline.py 通过，Python 19/19、Node 34/34；专项 Session/API/Runtime/Bridge 测试 18/18，JS 语法检查及 git diff --check 通过。无学校网络请求。
+- 新 T-04 APK：dist/kege-t04-test.apk，SHA-256 03219A7A70FB1EA36C843BCBEAF768291354930FB3C4FE023FAD5D37E477E10D；签名校验通过，仅声明 INTERNET，构建过程未访问网络。新旧 APK 的调试证书一致。
+- 覆盖安装因 INSTALL_FAILED_ABORTED: User rejected permissions 未成功；随后 ADB 查询确认手机处于 vivo 锁屏界面。没有卸载旧包、清除其应用数据或绕过锁屏。旧包 SHA-256 仍为 B135DAABA56D3BF419C821D8B4712EBB702EFCB5387FD6772FA69BFC61939D3A；为清除内存中的表单状态，已强停旧应用。T-04 仍未验收，需用户解锁手机并授权安装新 APK 后再手动重试一次。
+
+
+## 2026-11-24：T-04 修正版实体机安装与启动
+
+- 用户已解锁设备并明确要求继续。ADB 安装期间出现 vivo 安装器安全确认页，页面显示包名对应的 T-04 应用及“继续安装”；确认后覆盖安装成功。未改安全设置、未卸载应用或清除应用数据。
+- 安装包 SHA-256 `03219A7A70FB1EA36C843BCBEAF768291354930FB3C4FE023FAD5D37E477E10D`；设备端 `/data/app/.../base.apk` SHA-256 与本地一致。包名 `com.kege.snut.t04test`，版本名 `0.1.0-t04-test`，更新时间为 2026-11-24 17:45（设备本地时间）。
+- 启动后焦点 Activity 为 `com.kege.snut.t04test/com.kege.snut.NetworkActivity`，进程正常存活；最近启动日志未见崩溃，未发现认证或教务请求。没有读取页面输入字段或自动点击登录。
+- 当前 T-04 仍等待用户本人手动验证。由于重新安装后需确保挑战状态全新，请用户在手机中自行输入凭据、人工识别验证码并仅点击一次“验证认证与教务会话”。不得发送凭据、验证码或含输入框的截图；结果只回复“成立”，或“不成立：<非敏感错误现象>”。
+
+## 2026-11-24：T-04 修正版等待用户手动验收（设备状态复核）
+
+- ADB 只核对设备连接状态、安装包元信息与前台 Activity：设备在线；版本 `0.1.0-t04-test`（API 29+，target 34），更新时间 `2026-11-24 17:45:23`；前台为 `com.kege.snut.NetworkActivity`。
+- 未读取页面内容、输入字段或日志，也未发起认证请求。当前唯一未完成项是用户本人在手机上操作一次 T-04 按钮；结果回复“成立”或“不成立：<不含账号、密码、验证码的现象>”。
+- 未收到人工结果前，不继续依赖 T-04 的后续 Android 应用阶段；若修正版仍不成立，依计划暂停 M2 以后并评估 G1 本地桥路线。
+
+## 2026-11-24：对照 My class 登录流程并修正 T-04 SSO 入口
+
+- 按只读边界核对源项目 `snut/auth.py`、`snut/config.py` 与 `snut/login_page.py`；没有读取源项目个人配置、会话、日志或账号信息。源项目 `sso_service_url` 明确使用 EAMS 回调 `/ssoLogin.action`，而 Android T-04 之前在 `bootstrap.js` / `session.js` 使用 `/ssoLogin`。这是已确认的协议偏差，可能导致 CAS 回跳未按源项目预期处理；是否为本次失败的唯一原因仍需新版本人工重试验证。
+- Android 默认 service 和启动配置均改为 `/ssoLogin.action`；同步更新 Node/Python 本地合成服务和测试，使旧 `/ssoLogin` 不再被成功 fixture 接受。Session 回归现在直接断言初始及验证码提交中的 `service` 与 Referer 均包含正确入口。
+- `python scripts/check_offline.py`：3 份 golden 匹配；Python `Ran 19 tests` / `OK`；Node `tests 34` / `pass 34` / `fail 0`；JS 语法检查通过。`python scripts/check_source_untouched.py`：My class `1e6f890`、hangyuantong `2c3b7b1` 基线匹配。`git diff --check` 通过。
+- 新构建 `dist/kege-t04-test.apk` SHA-256：`B86853A560A4362EC0C362B9855F121ECFF3D479C542B505AEBDEB59F98831C5`。构建输出 `Verifies` / `PASS isolated T-04 manual validation APK build: signed, assets and permission boundary verified`；仅 `INTERNET` 权限，构建未访问网络；包内 JS 资源核对到 `/ssoLogin.action`。
+- 已在实体机覆盖安装并启动该修正版。ADB 返回 `Success`；版本 `0.1.0-t04-test`，更新时间 `2026-11-24 18:06:33`；设备端 APK SHA-256 与本地一致；前台为 `com.kege.snut.NetworkActivity`。未代填或提交认证，T-04 仍待用户本人在手机手动验证。
+- 真实 T-04 仍由用户本人手动验收，agent 未代执行认证。下一步由用户在新版本上手动操作一次，回复“成立”或不含账号/密码/验证码的非敏感现象。若仍不成立，按计划暂停依赖 T-04 的 M2+ 阶段并评估 G1 本地桥路线。
+
+## 2026-11-24：T-04 实体机认证与教务会话验收通过
+
+- 用户在修正版 APK 上手动完成验证并报告“已通过”。经用户授权通过 ADB 检查当前手机画面，成功页明确显示认证跳转与教务会话已建立、临时 Cookie 已清理；该测试没有读取课表。画面只用于确认非敏感成功状态，临时截图随后删除。
+- T-04 实体机决策门现记为通过。没有读取或保存账号、密码、验证码，没有自动提交认证或发起额外教务请求。
+- 后续可按计划继续 T-04 之后的离线/本地工作；正式功能仍需各自测试与验收。
+
+
+## 2026-11-24：T-22 三层会话恢复与 Android mock 端到端回归
+
+- web/native/session.js 已实现三层恢复：先探测 EAMS 会话并复用 Cookie；失效后请求 CAS 静默 SSO；仍无会话时才通过延迟读取的本机凭据执行完整登录。验证码仍只返回挑战供本人手动输入，不做 OCR 或自动提交。
+- 同一主机的请求现在由串行队列调度，开始时间至少间隔 3 秒；认证重定向、验证码图片、课表请求遇到限流均停止整轮。有效课表页探针会缓存一次并交给课表请求，失效响应会进入恢复路径；startWeek 空串、内部 ids 提取、禁止 project.id 等既有约束未变。
+- NativeApi 仅在 Cookie 与静默 SSO 都失败后才读取 NativeStorage.loadCredentials()；恢复时的验证码挑战通过 /api/timetable 的 AUTH_REQUIRED + needCaptcha 交给现有登录界面，续交仍不重复发送账号密码。T-04 probeOnly 明确关闭自动恢复和本地存储注入。
+- 新增 tests/session_restore.test.js 与 runtime 隔离用例：Cookie、静默 SSO、凭据回退、限流中止、并发限速、延迟凭据读取、人工验证码和 T-04 隔离均通过。python scripts/check_offline.py：golden 3 份匹配，Python Ran 19 tests / OK，Node 43 / 43，node --check 与 git diff --check 通过。
+- python scripts/check_source_untouched.py：My class 1e6f890、hangyuantong 2c3b7b1 基线匹配；python scripts/check_native_bridge.py（JAVA_HOME/ANDROID_HOME 已显式设置）通过 PASS isolated NativeBridge javac/API 34 compile。
+- 新增仅本机回环使用的 scripts/check_android_network_restore.py，禁止在实体机运行。重新构建 dist/kege-network.apk 后在 emulator-5558 运行通过：虚构账号首次登录并取课表；强停重启复用持久 Cookie；模拟 EAMS 会话失效后通过 CAS 静默 SSO 且未重复提交凭据；清除仅 Cookie 后再次走本机加密凭据回退。测试应用数据已清除，真实手机和学校系统未访问。
+- 同一模拟器检查继续通过了断网降级：mock 端返回合成 503，强停重启后 NativeApi 使用已持久化课表快照，UI 标注“离线缓存”，且期间未再次提交课表请求。另开启仅 mock 验证码开关后，登录 UI 显示验证码图片/输入框，测试输入虚构答案后取得 mock 课表；未使用 OCR。两项结束后均执行 pm clear，避免残留测试账号数据。
+- T-22 的本地 mock/Android 模拟器验收完成；不等同真实校方接口、真实账号验收或正式发布签名。底层 T-31/T-32 存储能力已做探针验证，但完整正式 App 发布仍待 T-90/T-93。
+- 后续完成 T-34/T-35 的最小用户路径：主课表页增加“退出登录”按钮和应用内确认对话框；确认后调用 NativeApi.logout，清除持久 Cookie、Keystore 凭据、课表快照与设置，再回到登录页。Android mock 检查已实际点击确认退出，强停重启后没有离线快照、没有自动登录。
+
+下一步：继续做 T-24 前端—NativeApi 集成审计和可发布文档/隐私审计；仍不触碰真实学校系统，T-45 作息表与 T-U1 脱敏样本继续等待用户提供。
+
+
+## 2026-11-24：T-24 集成路径与 T-34 退出/清除 mock 验收
+
+- 主课表页新增“退出登录”入口和应用内确认对话框。取消可返回；确认后请求 NativeApi.logout，先清除 Cookie，再清除 Android Keystore 凭据、课表快照与设置；只有清理成功才返回登录页。账号、密码和验证码输入框随后归零。离线预览的虚构 demo 数据不展示账号/退出入口。
+- 扩展 scripts/check_android_network_restore.py（只允许 emulator）：真实的 UI 点击确认退出后强停重启，验证没有自动登录、没有显示旧快照；同脚本也验证 Cookie 重用、CAS 静默 SSO、加密凭据回退、断网快照提示和 CAPTCHA 手动录入。全部为 loopback mock，测试后清理 emulator app data。
+- 重新构建 dist/kege-network.apk 并完成 emulator-5558 回归。签名/权限/资源边界通过；SHA-256 8017EE184816F86BCF009A95E0B81DFA4DDD375901E3FEE1915AC0737A0CE8FE。
+- 全量离线回归再次通过：3 个 golden；Python 19/19；Node 43/43；NativeBridge API 34 javac 编译通过；源项目和参考项目基线匹配；git diff --check 通过。实体机 T-04 APK 未重建、未覆盖安装或操作。
+- README.md 已改为区分离线预览、仅模拟器网络 mock、用户手动 T-04 三类产物，并增加复现命令、限制和当前未发布状态。T-91/T-92 的独立隐私清单、架构与发布文档仍需继续完善。
+
+下一步：补充 docs/ARCHITECTURE.md、SECURITY.md/隐私流量说明和 test report；同时审阅 README 与 API 契约及现有权限/manifest 是否一致。学校系统和真实账号不做自动测试。
+
+
+## 2026-11-24：ADB 只读复查、mock 回归与 T-90/92 文档初稿
+
+- 用户报告 T-04 已通过后，按授权通过 ADB 只读获取当前实体机画面。观察到 T-04 手动登录初始页，学号/密码输入框为空；没有读取 UI 输入值/无障碍树、课表、Cookie 或日志，也没有点击/键入/发起请求。截图只写入系统临时目录供视觉检查，随后已删除。历史 T-04 成功报告保留；当前空白登录页不是新的认证结果。
+- 对最近修改的 `web/app.js` 与 `web/native/api.js` 做语法检查；运行 `python scripts/check_offline.py`：3 个 golden 匹配、Python 19/19、Node 43/43。`python scripts/check_source_untouched.py` 显示 My class `1e6f890`、hangyuantong `2c3b7b1` 基线匹配。`git diff --check` 无输出。
+- 以 JDK 17 / SDK 34 重建 `dist/kege-network.apk`，构建器确认签名、仅 INTERNET 权限、资源白名单与 mock dex 不含学校 host。SHA-256：`3090EF47D0982AD5D1AF194719C638F8203A7EE81CC606711443272393F41C36`。模拟器 API 34 (`emulator-5558`) 上 `python scripts/check_android_network_restore.py emulator-5558` 通过：虚构登录、Cookie 重用、CAS 静默 SSO、加密凭据回退、离线缓存、退出清理和虚构验证码流程；结束后清除模拟器应用数据。未在实体机安装或运行 mock 包。
+- 增加 `docs/ARCHITECTURE.md`、`SECURITY.md`、`PRIVACY.md`、`CONTRIBUTING.md`、`RELEASE-NOTES.md`、`docs/TEST-REPORT.md`，并扩充 `README.md`，说明三种 APK 边界、数据流、明文 EAMS 风险、未发布状态与可重现测试。`.handoff/` 已加入新仓库 `.gitignore`，避免会话检查点误提交。
+- 为覆盖最新 `web/app.js`，重建 `dist/kege-preview.apk`；签名和零权限/精确资源边界检查通过，安装到 `emulator-5558` 后由 `python scripts/check_android_preview.py emulator-5558` 在飞行模式冷启动通过（课表标签和两门样例课程可见），SHA-256：`EF575BE5447700896DE9BBAF721CC84E656E01C8D4F2E9C4162F26FFE9BE5E5F`。
+- 文档检查通过：8 份 Markdown 的相对链接、末尾换行与尾随空格检查；`python scripts/check_native_bridge.py` 的 API 34 编译通过；`.handoff/` 已确认被 Git 忽略。
+- `python scripts/check_privacy.py` 对当前源码树做有限扫描，未发现邮箱、手机号、学号形态、私钥标记或常见 token 候选；Git 无提交，因此 T-91 全历史检索不可用，本结果不记作完整隐私审计通过。
+- 已知限制：T-04 当前手机画面回到空白登录页；本轮未重试认证。网络原型仍含 EAMS HTTP 风险，未具备发布条件。待用户提供作息表图片与脱敏页面样本，并完成离线真机验收、最终范围评审、独立审计及正式签名/多人验收。
+
+- 追加可复跑的隐私红线检查：`python scripts/check_privacy.py` 扫描 111 个文本类文件，未发现邮箱、手机号、学号形态、私钥标记或常见 token 候选；明确跳过 `.env`、会话、日志、私有样本和 build/dist。命令返回历史扫描不可用警告（当前仓库无提交）。该结果只覆盖当前源码树。
+
+## 2026-11-24：T-02 实体机安装尝试未获系统确认
+
+- 为继续 T-02，尝试通过 ADB 在实体机安装刚构建的离线预览 APK；Android 返回 `INSTALL_FAILED_ABORTED: User rejected permissions`，安装没有完成。未重试、未启动该 APK、未进行实体机验收，也未发生网络或账号操作。T-02 保持待完成，之后如需再试应由用户在设备端明确同意安装提示。
+## 2026-11-25：T-45 作息表转录与校区设置（待用户逐行确认）
+
+- 已查看用户提供的图片并复制到 `samples/private/periods.png`；该目录由 `.gitignore` 排除。图片可辨读，南校区统一按夏季、北校区统一按冬季实行；作息表共 11 项。第 11 项“熄灯”只有起始时刻，未猜测结束时刻。默认校区为图片中先出现的南校区 (`south`)。T-45 状态：已转录，待用户逐行确认。
+- 新增 `web/data/periods.json`、`web/data/periods.js`、`scripts/check_periods.py` 与 Python/Node 测试；设置可选南/北校区，经统一 `api()` 使用 `/api/settings` 读写，无 `isApp` 分叉。`contract/API.md` 记录 `south`/`north` 键及 `getPeriod(campus, section)` 查询函数。作息资源接入本地预览、构建器白名单与 Android assets 路由；未实现提醒、导出或小组件。
+- 隐私扫描：116 个文本类当前树文件未发现手机号、学号、IP、令牌、私钥或高置信度密码赋值候选；未提交仓库无法扫描 Git 历史。`.gitignore` 已核验排除 `.handoff/`、`build/`、`dist/`、`samples/private/`、`*.keystore`。
+- `python scripts/check_periods.py` 通过；`python -m unittest tests.test_periods -v`：6/6 通过；项目 Node 回归集：45/45 通过；三个 JS 文件 `node --check` 通过。`python scripts/check_offline.py` 因当前 Python 缺少 `bs4`，两个认证/登录解析测试报 `ModuleNotFoundError`，全量检查失败，未标记为通过。源项目检查的基线匹配，但 Git 全局忽略配置读取产生权限警告，见命令原文。
+- 首次 Git 提交未完成：最新复核时重试 `git add -A`，创建 `.git/index.lock` 仍被拒绝 (`Permission denied`)；当前仓库仍无提交、未暂存。`.git` 在本运行环境只读，不尝试更改 ACL 或绕过权限。
+- `python scripts/check_offline.py` raw result (exit 1):
+
+```text
++ "C:\Program Files\python\python.exe" scripts/generate_golden.py --check
+Golden matches Python parser: empty.json
+Golden matches Python parser: gap.json
+Golden matches Python parser: preview.json
++ "C:\Program Files\python\python.exe" scripts/check_periods.py
+PASS periods data: 2 campuses, continuous sections, increasing times, unitCount 11
++ "C:\Program Files\python\python.exe" -m unittest discover -s tests -v
+test_auth_mock (unittest.loader._FailedTest) ... ERROR
+test_only_exact_auth_host_on_default_http_port_is_upgraded (test_auth_transport.AuthTransportTest) ... ok
+test_tls_failure_does_not_trigger_unverified_retry (test_auth_transport.AuthTransportTest) ... ok
+test_duplicate_login_form_ids_and_captcha_marker (test_course_request.CourseRequestTest) ... ERROR
+test_full_term_form_uses_record_from_page (test_course_request.CourseRequestTest) ... ok
+test_throttle_response_is_not_a_timetable (test_course_request.CourseRequestTest) ... ok
+test_network_index_injects_modules_and_uses_network_label (test_network_builder.NetworkBuilderTests) ... ok
+test_t04_page_explains_manual_test_and_does_not_autosubmit (test_network_builder.NetworkBuilderTests) ... ok
+test_only_terminal_lights_out_may_be_a_point (test_periods.PeriodsValidationTest) ... ok
+test_rejects_non_continuous_sections (test_periods.PeriodsValidationTest) ... ok
+test_rejects_time_regression_or_overlap (test_periods.PeriodsValidationTest) ... ok
+test_rejects_unit_count_mismatch (test_periods.PeriodsValidationTest) ... ok
+test_summer_and_winter_source_times_are_both_checked (test_periods.PeriodsValidationTest) ... ok
+test_transcribed_schedules_match_unit_count (test_periods.PeriodsValidationTest) ... ok
+test_loopback_preview (test_preview.PreviewTest) ... 127.0.0.1 - - [24/Nov/2026 23:57:27] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [24/Nov/2026 23:57:27] "GET /app.js HTTP/1.1" 200 -
+127.0.0.1 - - [24/Nov/2026 23:57:27] "GET /style.css HTTP/1.1" 200 -
+127.0.0.1 - - [24/Nov/2026 23:57:27] "GET /favicon.svg HTTP/1.1" 200 -
+127.0.0.1 - - [24/Nov/2026 23:57:27] "GET /data/periods.js HTTP/1.1" 200 -
+127.0.0.1 - - [24/Nov/2026 23:57:27] "GET /data/periods.json HTTP/1.1" 200 -
+127.0.0.1 - - [24/Nov/2026 23:57:27] "GET /api/timetable HTTP/1.1" 200 -
+127.0.0.1 - - [24/Nov/2026 23:57:27] code 404, message Not Found
+127.0.0.1 - - [24/Nov/2026 23:57:27] "GET /.env HTTP/1.1" 404 -
+ok
+test_offsets_alternating_and_merge (test_preview.PreviewTest) ... ok
+test_public_fields_and_golden (test_preview.PreviewTest) ... ok
+test_rejects_permission_extra_asset_or_xml_resource (test_preview_apk.PreviewApkBoundaryTest) ... ok
+test_incomplete_full_term_forms_are_rejected (test_timetable_http.TimetableHttpTest) ... ok
+test_node_reads_synthetic_page_and_matches_golden (test_timetable_http.TimetableHttpTest) ... ✔ Node reads a synthetic timetable over loopback HTTP (34.1427ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 96.1845
+ok
+test_python_reads_synthetic_page_and_matches_golden (test_timetable_http.TimetableHttpTest) ... ok
+test_python_rejects_wrong_record_and_throttle (test_timetable_http.TimetableHttpTest) ... ok
+
+======================================================================
+ERROR: test_auth_mock (unittest.loader._FailedTest)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_auth_mock
+Traceback (most recent call last):
+  File "C:\Program Files\python\lib\unittest\loader.py", line 436, in _find_test_path
+    module = self._get_module_from_name(name)
+  File "C:\Program Files\python\lib\unittest\loader.py", line 377, in _get_module_from_name
+    __import__(name)
+  File "D:\My class APP\kege-android\tests\test_auth_mock.py", line 8, in <module>
+    from core_py.auth import AuthError, CaptchaRequired, LoginClient
+  File "D:\My class APP\kege-android\core_py\auth.py", line 44, in <module>
+    from bs4 import BeautifulSoup
+ModuleNotFoundError: No module named 'bs4'
+
+
+======================================================================
+ERROR: test_duplicate_login_form_ids_and_captcha_marker (test_course_request.CourseRequestTest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\My class APP\kege-android\tests\test_course_request.py", line 11, in test_duplicate_login_form_ids_and_captcha_marker
+    from core_py.login_page import parse_login_page
+  File "D:\My class APP\kege-android\core_py\login_page.py", line 5, in <module>
+    from bs4 import BeautifulSoup
+ModuleNotFoundError: No module named 'bs4'
+
+----------------------------------------------------------------------
+Ran 22 tests in 3.420s
+
+FAILED (errors=2)
+Traceback (most recent call last):
+  File "scripts/check_offline.py", line 27, in <module>
+    main()
+  File "scripts/check_offline.py", line 23, in main
+    subprocess.run(command, cwd=str(ROOT), env=environment, check=True)
+  File "C:\Program Files\python\lib\subprocess.py", line 512, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['C:\\Program Files\\python\\python.exe', '-m', 'unittest', 'discover', '-s', 'tests', '-v']' returned non-zero exit status 1.
+```
+
+- `python scripts/check_source_untouched.py` raw result (exit 0):
+
+```text
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+warning: unable to access 'C:\Users\chenxun/.config/git/ignore': Permission denied
+Baseline matches: My class 1e6f890
+Baseline matches: hangyuantong 2c3b7b1
+```

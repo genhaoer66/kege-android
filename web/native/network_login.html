@@ -1,0 +1,15 @@
+<main id="login" class="entry network-entry" hidden aria-labelledby="login-title">
+<svg class="entry-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+<h1 id="login-title">登录教务账号</h1>
+<p class="subtitle">仅限虚构账号用于本机模拟</p>
+<p id="network-warning" class="mock-warning" hidden></p>
+<form id="login-form" class="gate-card" novalidate>
+<label for="login-username">学号</label><input id="login-username" name="username" type="text" inputmode="numeric" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+<label for="login-password" class="field-gap">密码</label><input id="login-password" name="password" type="password" autocomplete="current-password" required>
+<div id="captcha-panel" hidden><label for="login-captcha" class="field-gap">图形验证码</label><img id="captcha-image" alt="图形验证码"><input id="login-captcha" name="captcha" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"><p class="captcha-note">请按图片输入，验证码不会自动识别</p></div>
+<p id="login-error" role="alert" aria-live="polite" hidden></p>
+<button id="login-submit" class="primary" type="submit">登录并读取课表</button>
+</form>
+<p id="probe-success" class="probe-success" role="status" hidden>认证跳转与教务会话已建立。本测试未读取课表；临时 Cookie 已清理。账号和密码未保存。</p>
+<p class="gate-tip">不会签到、答题或提交任何教务操作</p>
+</main>

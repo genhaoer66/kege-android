@@ -1,0 +1,111 @@
+package com.kege.snut;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.webkit.JavascriptInterface;
+import org.json.JSONObject;
+
+/**
+ * Narrow storage facade for the network build. It exposes only operations that
+ * the JS contract needs; credential and cookie contents never enter logs or
+ * Web Storage. The class is not included in the offline preview.
+ */
+public final class NativeStorageBridge {
+    private static final String SETTINGS_PREFS = "kege_settings";
+    private static final String SETTINGS_KEY = "json";
+    private final Context context;
+    private final CredentialStore credentials;
+    private final SnapshotStore snapshot;
+    private final SharedPreferences settings;
+
+    public NativeStorageBridge(Context context) {
+        this.context = context.getApplicationContext();
+        this.credentials = new CredentialStore(this.context);
+        this.snapshot = new SnapshotStore(this.context);
+        this.settings = this.context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE);
+    }
+
+    @JavascriptInterface
+    public synchronized String loadCredentials() {
+        try {
+            CredentialStore.Credentials value = credentials.load();
+            if (value == null) return "";
+            JSONObject result = new JSONObject();
+            result.put("username", value.username);
+            result.put("password", value.password);
+            return result.toString();
+        } catch (Exception error) {
+            return "";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized boolean saveCredentials(String username, String password) {
+        try {
+            credentials.save(username, password);
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized boolean clearCredentials() {
+        try {
+            credentials.clear();
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized boolean saveSnapshot(String json, String updatedAt) {
+        try {
+            snapshot.save(json, updatedAt);
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String loadSnapshot() {
+        try {
+            String value = snapshot.load();
+            return value == null ? "" : value;
+        } catch (Exception error) {
+            return "";
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized boolean clearSnapshot() {
+        try {
+            snapshot.clear();
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String getSettings() {
+        return settings.getString(SETTINGS_KEY, "");
+    }
+
+    @JavascriptInterface
+    public synchronized boolean setSettings(String json) {
+        try {
+            new JSONObject(json);
+            return settings.edit().putString(SETTINGS_KEY, json).commit();
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized boolean clearSettings() {
+        return settings.edit().clear().commit();
+    }
+}

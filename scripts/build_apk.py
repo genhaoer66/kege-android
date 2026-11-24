@@ -1,0 +1,109 @@
+"""Build and verify the offline Android preview with the pinned Android SDK tools."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+ANDROID = ROOT / "android"
+PREVIEW_ASSETS = {
+    "index.html": ROOT / "web/index.html",
+    "app.js": ROOT / "web/app.js",
+    "style.css": ROOT / "web/style.css",
+    "favicon.svg": ROOT / "web/favicon.svg",
+    "timetable.json": ROOT / "contract/golden/preview.json",
+    "data/periods.json": ROOT / "web/data/periods.json",
+    "data/periods.js": ROOT / "web/data/periods.js",
+}
+
+
+def run(*args):
+    subprocess.run([str(arg) for arg in args], check=True)
+
+
+def verify_preview_boundary(aapt, apk):
+    """拒绝发布带权限、测试网络配置或额外资产的预览包。"""
+    declared = subprocess.check_output([str(aapt), "dump", "permissions", str(apk)], encoding="utf-8")
+    if declared.splitlines() != ["package: com.kege.snut"]:
+        raise RuntimeError("Preview package or declared permissions do not match the offline build")
+    with zipfile.ZipFile(apk) as bundle:
+        entries = bundle.namelist()
+        assets = [name for name in entries if name.startswith("assets/")]
+        if sorted(assets) != sorted("assets/" + name for name in PREVIEW_ASSETS):
+            raise RuntimeError("Preview assets do not match the allowlist")
+        if any(name.startswith("res/xml/") for name in entries):
+            raise RuntimeError("Unexpected XML resources in the preview package")
+        for name, source in PREVIEW_ASSETS.items():
+            if bundle.read("assets/" + name) != source.read_bytes():
+                raise RuntimeError("Preview asset differs from its source: " + name)
+    print("PASS offline APK boundary: expected package, zero permissions, exact preview assets")
+
+
+def build(clean):
+    sdk = Path(os.environ["ANDROID_HOME"])
+    jdk = Path(os.environ["JAVA_HOME"]) / "bin"
+    tools = sdk / "build-tools" / "34.0.0"
+    platform = sdk / "platforms" / "android-34" / "android.jar"
+    suffix = ".exe" if os.name == "nt" else ""
+    java, javac, keytool = (jdk / (name + suffix) for name in ("java", "javac", "keytool"))
+    aapt, zipalign = (tools / (name + suffix) for name in ("aapt2", "zipalign"))
+    d8 = tools / "lib" / "d8.jar"
+    signer = tools / "lib" / "apksigner.jar"
+    for item in (java, javac, keytool, aapt, zipalign, platform, d8, signer):
+        if not item.is_file():
+            raise SystemExit("Required tool or platform missing: {}".format(item))
+    output = ROOT / "dist"
+    state = ROOT / "build"
+    workdir = state / "android"
+    if state.is_symlink() or workdir.is_symlink():
+        raise SystemExit("Refusing a redirected build directory")
+    state.mkdir(exist_ok=True)
+    if clean and workdir.exists():
+        if workdir.resolve().parent != state.resolve():
+            raise SystemExit("Refusing to clean an external directory")
+        shutil.rmtree(workdir)
+    workdir.mkdir(exist_ok=True)
+    output.mkdir(exist_ok=True)
+    key = state / "preview-debug.jks"
+    if not key.exists():
+        run(keytool, "-genkeypair", "-keystore", key, "-storepass", "android",
+            "-keypass", "android", "-alias", "kegepreview", "-dname", "CN=Kege Preview Debug",
+            "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-storetype", "JKS")
+
+    with tempfile.TemporaryDirectory(dir=str(workdir)) as tmp:
+        work = Path(tmp)
+        assets, generated, classes, dex = (work / part for part in ("assets", "gen", "classes", "dex"))
+        for directory in (assets, generated, classes, dex):
+            directory.mkdir()
+        for name, source in PREVIEW_ASSETS.items():
+            destination = assets / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+        resources, raw, aligned, signed = (work / part for part in ("res.zip", "raw.apk", "aligned.apk", "signed.apk"))
+        run(aapt, "compile", "--dir", ANDROID / "res", "-o", resources)
+        run(aapt, "link", "--manifest", ANDROID / "AndroidManifest.xml", "-I", platform,
+            "--java", generated, "-A", assets, "-o", raw, resources)
+        sources = sorted(ANDROID.glob("src/**/*.java")) + sorted(generated.rglob("*.java"))
+        run(javac, "--release", "8", "-encoding", "UTF-8", "-classpath", platform, "-d", classes, *sources)
+        run(java, "-cp", d8, "com.android.tools.r8.D8", "--lib", platform, "--min-api", "29",
+            "--output", dex, *sorted(classes.rglob("*.class")))
+        with zipfile.ZipFile(raw, "a", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.write(dex / "classes.dex", "classes.dex")
+        run(zipalign, "-f", "4", raw, aligned)
+        run(java, "-jar", signer, "sign", "--ks", key, "--ks-key-alias", "kegepreview",
+            "--ks-pass", "pass:android", "--key-pass", "pass:android", "--out", signed, aligned)
+        run(zipalign, "-c", "4", signed)
+        run(java, "-jar", signer, "verify", "--verbose", signed)
+        verify_preview_boundary(aapt, signed)
+        final = output / "kege-preview.apk"
+        os.replace(str(signed), str(final))
+        print(final)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--clean", action="store_true", help="remove cached Android build files; keep the local debug key")
+    build(parser.parse_args().clean)

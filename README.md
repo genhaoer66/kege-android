@@ -1,0 +1,72 @@
+# 课格 Android
+
+## 当前状态
+
+本仓库是独立原型，**尚不是可供日常使用或正式分发的课表 App**。当前有三种互相隔离的构建：
+
+| 产物 | 用途 | 网络/账号边界 |
+|---|---|---|
+| `dist/kege-preview.apk` | 虚构课表离线预览 | 无 `INTERNET` 权限；不含登录入口，不连接网络 |
+| `dist/kege-network.apk` | 登录、会话恢复和清除流程的本机 mock 自动化 | 仅用于 Android 模拟器；只连 `10.0.2.2` 上的本机 fixture；禁止输入真实账号 |
+| `dist/kege-t04-test.apk` | T-04 手动认证/教务会话探针 | 仅在用户主动操作时连接；不读课表、不保存账号/密码；不是日常使用包 |
+
+T-04 曾由用户本人报告通过。完整课表功能、作息表、成绩/考试等扩展、正式签名和发布验收仍未完成。Android 实体机当前画面最近只读检查到 T-04 空白登录页；没有再次提交登录。
+
+## 构建与测试
+
+离线预览需要 JDK 17、Android SDK Platform 34、Build Tools 34.0.0、Python 与 Node.js：
+
+```powershell
+$env:JAVA_HOME = 'D:\AndroidDev\jdk-17'
+$env:ANDROID_HOME = 'D:\AndroidDev\sdk'
+python scripts/build_apk.py --clean
+python scripts/check_offline.py
+python scripts/check_source_untouched.py
+python scripts/check_privacy.py
+```
+
+网络联调 APK 仅为 mock：
+
+```powershell
+$env:JAVA_HOME = 'D:\AndroidDev\jdk-17'
+$env:ANDROID_HOME = 'D:\AndroidDev\sdk'
+$env:OPENSSL = 'C:\Program Files\Git\usr\bin\openssl.exe'
+python scripts/build_network_apk.py --variant mock
+python scripts/check_android_network_restore.py emulator-5558
+```
+
+不要在实体机运行 mock 自动化。测试脚本会拒绝非模拟器设备，使用虚构账号/验证码与回环服务，并在结束时清除模拟器应用数据。它不证明真实学校接口可用。
+
+## 安装与使用
+
+- 预览 APK 只显示内置的虚构课程，不需要登录。构建后可用 `adb install -r dist/kege-preview.apk` 安装到 Android 10+ 设备；它没有网络权限，看到“虚构课表/离线样例”是预期行为。
+- 网络 mock APK 只安装到模拟器，并应通过下方自动化脚本启动本机服务；禁止输入真实账号。
+- T-04 是一次性手动探针，不是日常 App。用户本人若需复测，先阅读 [T-04 操作说明](docs/T04-真机联调操作.md)；本仓库不会代填或代提交账号。
+- 安装调试 APK 时，Android 可能要求为当前文件来源开启“允许安装未知应用”；安装后可关闭该授权。APK 使用本机调试签名，不代表正式发行签名。
+
+## 常见问题
+
+- **提示找不到 JDK/SDK**：先按“构建”设置 `JAVA_HOME` 与 `ANDROID_HOME`，并确认已安装 Platform 34 和 Build Tools 34.0.0。
+- **预览里课程是样例**：这是离线演示设计，不是当前学期数据；不要据此推断校历或课程安排。
+- **ADB 显示 unauthorized/offline**：解锁设备并在设备端确认调试授权；网络恢复检查只接受 `emulator-<编号>`，不要把实体机 serial 传给它。
+- **模拟器网络 mock 超时**：确认 Android Emulator 已启动，且 mock 服务端口由测试脚本绑定宿主机回环；不要改成真实学校地址或使用真实账号。
+- **T-04 显示认证失败或限流**：只记录不含账号、密码、验证码的错误现象；不要反复重试。此探针不等于课表读取成功。
+
+## 架构与安全
+
+- 架构：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 安全说明：[SECURITY.md](SECURITY.md)
+- 隐私与流量说明：[PRIVACY.md](PRIVACY.md)
+- 接口契约：[contract/API.md](contract/API.md)
+- 测试报告：[docs/TEST-REPORT.md](docs/TEST-REPORT.md)
+- 进度与未完成验收：[docs/PROGRESS.md](docs/PROGRESS.md)
+- 权威范围/验收计划：[docs/plan/04-Android移植计划书.md](docs/plan/04-Android移植计划书.md)
+- 贡献规则：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 版本状态：[RELEASE-NOTES.md](RELEASE-NOTES.md)
+
+## 不可越过的边界
+
+- `D:\My class` 与参考项目只读；真实账号、验证码、Cookie 和学校页面不得进入仓库。
+- 真实系统操作只由用户本人在专门的 T-04 探针中主动完成；agent/脚本不代登录、不读真实课表、不签到、不答题、不提交任何教务变更。
+- 正式签名密钥由用户自己生成并保管。测试 APK 的签名和测试证书不能用于生产。
+- 当前 EAMS 流程涉及 HTTP；安全限制与风险见 [SECURITY.md](SECURITY.md)。不得把现有网络原型视作已完成安全评审的发布软件。

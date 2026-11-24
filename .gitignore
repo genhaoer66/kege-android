@@ -1,0 +1,13 @@
+/build/
+/dist/
+/samples/private/
+*.keystore
+*.jks
+.env
+.env.*
+.session/
+__pycache__/
+*.py[cod]
+.venv/
+/.handoff/
+/tasks/*.out

@@ -1,0 +1,18 @@
+{
+  "unit_count": 8,
+  "courses": [
+    {
+      "name": "示例课程",
+      "teachers": "",
+      "room": "",
+      "day": 4,
+      "units": [
+        7
+      ],
+      "weeks": [
+        1,
+        3
+      ]
+    }
+  ]
+}

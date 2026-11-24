@@ -1,0 +1,70 @@
+{
+  "demo": true,
+  "semester_start": "2026-11-23",
+  "current_week": 1,
+  "server_today": "2026-11-23",
+  "unit_count": 11,
+  "courses": [
+    {
+      "name": "工程制图",
+      "teachers": "示例教师甲、示例教师乙",
+      "room": "示例楼 A201",
+      "day": 0,
+      "units": [
+        0,
+        1
+      ],
+      "weeks": [
+        1,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "材料力学",
+      "teachers": "示例教师丙",
+      "room": "示例楼 B305",
+      "day": 0,
+      "units": [
+        4,
+        5
+      ],
+      "weeks": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "材料力学",
+      "teachers": "示例教师丙",
+      "room": "示例楼 B305",
+      "day": 2,
+      "units": [
+        2,
+        3
+      ],
+      "weeks": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "name": "数字制造实验",
+      "teachers": "",
+      "room": "示例实训室",
+      "day": 5,
+      "units": [
+        6,
+        7
+      ],
+      "weeks": [
+        2,
+        4
+      ]
+    }
+  ]
+}

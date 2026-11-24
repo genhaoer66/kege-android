@@ -1,0 +1,49 @@
+"""Network APK asset composition stays isolated from the offline preview."""
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from build_network_apk import NATIVE_SOURCES, PREVIEW_ASSETS, network_index
+
+
+class NetworkBuilderTests(unittest.TestCase):
+    def test_network_index_injects_modules_and_uses_network_label(self):
+        html = network_index()
+        self.assertNotIn("离线样例", html)
+        self.assertIn("课格 · 本机网络联调", html)
+        self.assertIn('id="bar-update">本机联调</p>', html)
+        self.assertIn('id="login-captcha"', html)
+        self.assertNotIn('id="login"', (ROOT / "web/index.html").read_text(encoding="utf-8"))
+        self.assertNotIn('id="login-captcha"', (ROOT / "web/index.html").read_text(encoding="utf-8"))
+        positions = [html.index('/native/' + name) for name in NATIVE_SOURCES]
+        self.assertEqual(positions, sorted(positions))
+        self.assertLess(html.index("/native/bootstrap.js"), html.index('src="/app.js"'))
+        self.assertIn("data/periods.js", PREVIEW_ASSETS)
+        self.assertIn("data/periods.json", PREVIEW_ASSETS)
+        self.assertIn('src="/data/periods.js"', html)
+
+    def test_t04_page_explains_manual_test_and_does_not_autosubmit(self):
+        html = network_index(t04=True)
+        self.assertIn("T-04 手动验证", html)
+        self.assertIn("不会保存账号密码", html)
+        self.assertIn("临时 Cookie 已清理", html)
+        self.assertIn('id="login-form"', html)
+        self.assertNotIn('src="/app.js"', html)
+        self.assertNotIn('id="app"', html)
+        self.assertNotIn("本机网络联调", html)
+        manifest = (ROOT / "android/t04_app/AndroidManifest.xml").read_text(encoding="utf-8")
+        security = (ROOT / "android/t04_app/network_security_config.xml.template").read_text(encoding="utf-8")
+        self.assertIn('package="com.kege.snut.t04test"', manifest)
+        self.assertIn("{{EAMS_HOST}}", security)
+        self.assertIn('cleartextTrafficPermitted="false"', security)
+        bootstrap = (ROOT / "web/native/bootstrap.js").read_text(encoding="utf-8")
+        self.assertIn('query.get("probeOnly") === "1"', bootstrap)
+        self.assertIn('probeOnly ? {}', bootstrap)
+        self.assertIn('window.KegeAppReload === "function"', bootstrap)
+        self.assertTrue(bootstrap.endswith('  if (probeOnly) showLogin();\n}());\n'))
+
+
+if __name__ == "__main__":
+    unittest.main()
