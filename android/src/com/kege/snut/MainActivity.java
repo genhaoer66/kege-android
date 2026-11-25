@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
+        web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -47,6 +48,7 @@ public final class MainActivity extends Activity {
                     String path = url.substring(ORIGIN.length());
                     if (path.equals("/api/timetable")) return asset("timetable.json", "application/json");
                     if (path.equals("/data/periods.json")) return asset("data/periods.json", "application/json");
+                    if (path.equals("/data/calendar_export.js")) return asset("data/calendar_export.js", "application/javascript");
                     if (path.equals("/data/periods.js")) return asset("data/periods.js", "application/javascript");
                     if (path.equals("/data/timetable.js")) return asset("data/timetable.js", "application/javascript");
                     if (path.equals("/index.html")) return asset("index.html", "text/html");
@@ -83,6 +85,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        web.removeJavascriptInterface("KegeCalendarShare");
         setContentView(new View(this));
         web.destroy();
         super.onDestroy();

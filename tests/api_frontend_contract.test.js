@@ -8,6 +8,9 @@ test("frontend uses the injected API capability without an isApp branch", functi
   const source = fs.readFileSync("web/app.js", "utf8");
   assert.doesNotMatch(source, /isApp/);
   assert.match(source, /KegeApi\s*&&\s*typeof\s+window\.KegeApi\.handle/);
+  assert.ok(source.indexOf('path === "/api/calendar/export"') < source.indexOf('window.KegeApi && typeof window.KegeApi.handle'));
+  assert.match(source, /api\("\/api\/calendar\/export", \{ics: ics\}, "POST"\)/);
+  assert.match(source, /calendar-export-button/);
   assert.match(source, /api\("\/api\/settings",\s*null,\s*"GET"\)/);
   assert.match(source, /api\("\/api\/settings",\s*\{campus:[^}]+\},\s*"POST"\)/);
   assert.match(source, /touchstart/);

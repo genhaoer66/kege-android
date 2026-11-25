@@ -278,6 +278,10 @@ class BridgeTest(unittest.TestCase):
                 urlopen(Request(base + "/api/login", method="OPTIONS"), timeout=3)
             self.assertEqual(options.exception.code, 405)
 
+    def test_calendar_export_script_is_served_as_static_javascript(self):
+        from bridge.server import STATIC_TYPES
+        self.assertEqual(STATIC_TYPES.get("/data/calendar_export.js"), "application/javascript")
+
     def test_web_entry_injects_one_shared_frontend_and_does_not_store_token(self):
         html = local_bridge_index().decode("utf-8")
         self.assertIn("local_bridge_client.js", html)

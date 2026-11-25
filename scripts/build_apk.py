@@ -17,6 +17,7 @@ PREVIEW_ASSETS = {
     "timetable.json": ROOT / "contract/golden/preview.json",
     "data/periods.json": ROOT / "web/data/periods.json",
     "data/periods.js": ROOT / "web/data/periods.js",
+    "data/calendar_export.js": ROOT / "web/data/calendar_export.js",
     "data/timetable.js": ROOT / "web/data/timetable.js",
 }
 

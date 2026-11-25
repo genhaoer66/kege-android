@@ -6,6 +6,9 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:label="@string/network_app_name" android:icon="@drawable/kege"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name="com.kege.snut.CalendarShareProvider"
+            android:authorities="com.kege.snut.network.calendar" android:exported="false"
+            android:grantUriPermissions="true" />
         <activity android:name="com.kege.snut.NetworkActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

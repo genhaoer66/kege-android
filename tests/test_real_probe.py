@@ -43,7 +43,7 @@ class RealProbeTest(unittest.TestCase):
 
     def test_main_labels_auth_failure_without_server_details(self):
         username = "auth-test-user-marker"
-        password = "auth-test-password-marker"
+        password = "fixture-auth-test-password-marker"
         output = io.StringIO()
         with patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
                 patch.object(real_probe, "run_probe",
@@ -58,7 +58,7 @@ class RealProbeTest(unittest.TestCase):
 
     def test_main_reports_safe_failure_stage_without_exception_details(self):
         username = "stage-test-user-marker"
-        password = "stage-test-password-marker"
+        password = "fixture-stage-test-password-marker"
         output = io.StringIO()
         with patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
                 patch.object(real_probe, "run_probe",

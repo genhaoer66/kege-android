@@ -21,6 +21,8 @@ class NetworkBuilderTests(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
         self.assertLess(html.index("/native/bootstrap.js"), html.index('src="/app.js"'))
         self.assertIn("data/periods.js", PREVIEW_ASSETS)
+        self.assertIn("data/calendar_export.js", PREVIEW_ASSETS)
+        self.assertIn('src="/data/calendar_export.js"', html)
         self.assertIn("data/periods.json", PREVIEW_ASSETS)
         self.assertIn("data/timetable.js", PREVIEW_ASSETS)
         self.assertIn('src="/data/periods.js"', html)

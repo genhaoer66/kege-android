@@ -227,6 +227,25 @@
     // NativeApi and the browser endpoint return the same {status, body} shape.
     // The offline preview has no injected capability and keeps using its local
     // static endpoint; the network build supplies KegeApi before this script.
+    if (path === "/api/calendar/export" && (!method || method.toUpperCase() === "POST")) {
+      if (!body || typeof body.ics !== "string" || !body.ics.startsWith("BEGIN:VCALENDAR\r\n") ||
+          !body.ics.endsWith("END:VCALENDAR\r\n") || body.ics.length > 1024 * 1024) {
+        return Promise.resolve({status: 400, body: {code: "BAD_REQUEST", error: "日历内容无效"}});
+      }
+      try {
+        if (window.KegeCalendarShare && typeof window.KegeCalendarShare.share === "function") {
+          return Promise.resolve(window.KegeCalendarShare.share(body.ics) ?
+            {status: 200, body: {shared: true}} : {status: 500, body: {code: "LOCAL_IO", error: "系统日历分享失败"}});
+        }
+        var url = window.URL.createObjectURL(new Blob([body.ics], {type: "text/calendar;charset=utf-8"}));
+        var link = document.createElement("a"); link.href = url; link.download = "kege-timetable.ics";
+        document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        window.setTimeout(function () { window.URL.revokeObjectURL(url); }, 1000);
+        return Promise.resolve({status: 200, body: {downloaded: true}});
+      } catch (_) {
+        return Promise.resolve({status: 501, body: {code: "not_implemented", error: "当前浏览器不支持日历导出"}});
+      }
+    }
     if (window.KegeApi && typeof window.KegeApi.handle === "function") {
       return Promise.resolve(window.KegeApi.handle(path, body, method));
     }
@@ -464,6 +483,35 @@
     var box = $("grid-scroll");
     $("grid-hint").hidden = !$("grid").classList.contains("has-weekend") || box.scrollWidth <= box.clientWidth + 1;
   }
+  function exportCalendar(button) {
+    button.disabled = true;
+    var footer = $("footer");
+    var oldStatus = footer.querySelector(".calendar-status");
+    if (oldStatus) oldStatus.remove();
+    var semesterId = currentSemesterKey();
+    var settings = state.settings || {};
+    var semesterStart = (settings.semesterStarts || {})[semesterId] || state.data.semester_start || state.originalSemesterStart;
+    var campus = settings.campus === "north" ? "north" : "south";
+    Promise.resolve().then(function () {
+      if (!window.KegeCalendarExport || typeof window.KegeCalendarExport.generateIcs !== "function") {
+        throw new Error("日历导出模块尚未加载");
+      }
+      return window.KegeCalendarExport.generateIcs(state.data, {
+        semesterId: semesterId, semesterStart: semesterStart, campus: campus, now: new Date()
+      });
+    }).then(function (ics) {
+      return api("/api/calendar/export", {ics: ics}, "POST");
+    }).then(function (result) {
+      if (!result || result.status !== 200) throw new Error(result && result.body && result.body.error || "导出失败");
+      var message = result.body && result.body.shared ? "已打开系统分享菜单" : "日历文件已下载";
+      var status = node("span", "calendar-status", message);
+      status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); footer.appendChild(status);
+    }).catch(function (error) {
+      var status = node("span", "calendar-status warning", error && error.message || "日历导出失败");
+      status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); footer.appendChild(status);
+    }).then(function () { button.disabled = false; });
+  }
+
   function renderFooter() {
     var footer = $("footer"); footer.textContent = "";
     var settingsButton = node("button", "settings-button", "设置");
@@ -471,6 +519,10 @@
     settingsButton.setAttribute("aria-haspopup", "dialog");
     settingsButton.addEventListener("click", function () { openSettings(settingsButton); });
     footer.appendChild(settingsButton);
+    var calendarButton = node("button", "calendar-export-button", "导出日历 (.ics)");
+    calendarButton.type = "button";
+    calendarButton.addEventListener("click", function () { exportCalendar(calendarButton); });
+    footer.appendChild(calendarButton);
     if (state.data.demo) {
       footer.appendChild(node("span", null, "虚构课表 · 非实际排课"));
       return;

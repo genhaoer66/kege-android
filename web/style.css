@@ -255,3 +255,7 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 /* Local bridge credential persistence opt-in. */
 .gate-card .remember-option {display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--text-2)}
 .gate-card .remember-option input {width:18px;height:18px;flex:none;accent-color:var(--accent)}
+
+#footer .calendar-export-button {margin-top:8px;min-height:40px;padding:0 14px;border:1px solid var(--accent);color:var(--accent);font-size:var(--fs-small)}
+#footer .calendar-export-button:active {background:var(--accent-soft)}
+#footer .calendar-status {display:block;margin-top:6px}

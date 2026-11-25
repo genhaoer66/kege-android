@@ -16,12 +16,12 @@ MOCK_APP = ROOT / "android/network_app"
 T04_APP = ROOT / "android/t04_app"
 NETWORK_SOURCES = sorted((ROOT / "android/network/src").rglob("*.java")) + sorted(
     (MOCK_APP / "src").rglob("*.java")
-)
+) + sorted((ROOT / "android/src").glob("com/kege/snut/CalendarShare*.java"))
 NATIVE_SOURCES = [
     "crypto.js", "parse_timetable.js", "session.js", "api.js", "bridge.js",
     "android_store.js", "runtime.js", "bootstrap.js"
 ]
-PREVIEW_ASSETS = ["index.html", "app.js", "style.css", "favicon.svg", "data/periods.js", "data/periods.json", "data/timetable.js"]
+PREVIEW_ASSETS = ["index.html", "app.js", "style.css", "favicon.svg", "data/periods.js", "data/calendar_export.js", "data/periods.json", "data/timetable.js"]
 
 
 def run(*args):

@@ -14,6 +14,7 @@ STATIC_TYPES = {
     "/style.css": "text/css",
     "/favicon.svg": "image/svg+xml",
     "/data/periods.js": "application/javascript",
+    "/data/calendar_export.js": "application/javascript",
     "/data/periods.json": "application/json",
     "/data/timetable.js": "application/javascript",
     "/native/local_bridge_client.js": "application/javascript",

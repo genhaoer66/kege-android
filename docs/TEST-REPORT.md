@@ -1,15 +1,15 @@
-# 测试报告（截至 2026-11-25，任务批次 2）
+# 测试报告（截至 2026-11-25，含 T-44 日历导出）
 
 ## 范围
 
-本报告记录当前工作树可重现的本地检查，不是正式发布验收、真实教务协议验收或安全认证。自动化网络测试仅使用本机 fixture 与 Android Emulator；本批次没有请求真实学校接口、使用真实凭据或运行真实学校系统。
+本报告记录当前工作树可重现的本地检查，不是正式发布验收、真实教务协议验收或安全认证。自动化网络测试仅使用本机 fixture；Android 模拟器结果与实体机结果分开记录。本批次没有请求真实学校接口、使用真实凭据或运行真实学校系统。
 
 ## 环境与构建产物
 
 - Windows；Python 3.8.6；Node.js 24.18.0；Temurin JDK 17.0.21；Android SDK Platform 34 / Build Tools 34.0.0。
 - Android Emulator `emulator-5558`，API 34；本轮将离线预览安装到一台实体 Android 14 手机并完成 UI 冒烟，未改动模拟器。
-- 离线预览 APK：`dist/kege-preview.apk`，SHA-256 `8991A828CEE016F04163702DF9524D4FC66A9A24C3A9981E72104D72E6CA04BF`（2026-11-25 由最新源码重建）。
-- 网络 mock APK：`dist/kege-network.apk`，SHA-256 `540BDA348FF88AD44C4D0B6EA97C7F29727FB2B85403404EC6B191E0286870A8`。
+- 离线预览 APK：`dist/kege-preview.apk`，SHA-256 `610E73B1DF17396AC5A028BA9853802A5606378C0BAFD31427480D70059C9344`（2026-11-25 由最新源码重建）。
+- 网络 mock APK：`dist/kege-network.apk`，SHA-256 `71F708D9F91848FE63C906ACEB85132EFFCA0D4C1C9E41C7A705BF8D178CDE03`。
 - 两个 APK 都是调试签名测试包；网络包只用于本机 mock/fixture，不用于真实账号或生产。构建输出含 Java deprecated API 和 ZIP header 警告，但构建器边界校验成功。
 
 ## 任务批次 2 结果
@@ -107,3 +107,32 @@ python scripts/build_apk.py --clean
 - 探针现在仅输出固定的安全拒绝类别与粗阶段（认证/课表），不泄露目标 URL、表单字段值、服务端响应或异常正文；原请求 allowlist 和只读限制没有放宽。
 - `python -m unittest tests.test_real_probe -v`：24 项通过（合成数据）；`python scripts/check_offline.py`：Python 66 项、Node 54 项通过；`python scripts/check_source_untouched.py`：通过；`python -m py_compile scripts/real_probe.py tests/test_real_probe.py`、`git diff --check`：通过。
 - 仍待用户决定是否自行运行更新后的诊断版；没有真实系统验收或脱敏真实课表样本。
+
+
+## 2026-11-25：T-44 日历导出
+
+- 用户已确认作息表南、北校区教学时刻准确；日常作息（含原图第 11 行）不计入课程。
+- Node 定向：`node --test tests/calendar_export.test.js tests/api_frontend_contract.test.js`，6/6 通过。
+- Python 定向：`python -m unittest tests.test_calendar_share tests.test_bridge_local tests.test_network_builder -v`，20 项通过。
+- `python scripts/build_apk.py --clean`：在设置项目 JDK/SDK 环境变量后成功；签名、零权限及资源 allowlist 通过。
+- `python scripts/build_network_apk.py --variant mock`：在 PATH 加入本机 Git OpenSSL 后成功；签名、mock 主机及资源/权限边界通过。没有安装或运行网络包。
+- 构建工具仍显示 deprecated API 与 ZIP header 警告；没有阻断签名验证或边界检查。没有真实系统访问、账号登录或实体机分享验收。
+
+
+### T-44 最终本地验证补充
+
+- `python scripts/check_offline.py`：退出码 0；Python `Ran 70 tests ... OK`，Node `59 pass / 0 fail`。
+- `python scripts/check_source_untouched.py`：退出码 0；两个只读项目基线匹配。
+- `python scripts/check_privacy.py`：当前树 138 个文本类文件通过；发现的既有测试候选确认来自合成探针输入，改用显式 `fixture-` 前缀后复扫通过。Git 历史未扫描，不能据此宣称 T-91 完成。
+- `python scripts/check_native_bridge.py`：`PASS isolated NativeBridge javac/API 34 compile`。
+- APK：离线预览 SHA-256 `610E73B1DF17396AC5A028BA9853802A5606378C0BAFD31427480D70059C9344`；本地网络 mock SHA-256 `71F708D9F91848FE63C906ACEB85132EFFCA0D4C1C9E41C7A705BF8D178CDE03`。均完成签名与构建边界校验；构建输出有 deprecated API 与 ZIP header 警告。
+- `emulator-5558` 更新安装预览 APK 后打开今日页，点击“导出日历”，Android 系统分享面板成功出现。临时对模拟器启用 ADB root 检查应用私有缓存生成的 `.ics`，并恢复为普通 ADB；文件 4,814 字节、13 个事件，首事件 `2026-11-23 08:00–09:50`（Asia/Shanghai），第 3/4 周日期及周次偏移通过断言，日常作息未导出。没有选择接收应用、发送或导入日历，因此真实日历 importer 验收仍未完成。没有触碰实体手机或真实账号。
+
+
+## 2026-11-25：实体 Android 14 的 T-44 分享面板验证
+
+- 测试对象：用户连接的实体 Android 14 手机；本轮未使用电脑模拟器。离线预览 APK 为 `dist/kege-preview.apk`，版本 `0.1.0-preview`，安装后从设备拉回的 APK 与本地产物 SHA-256 均为 `610E73B1DF17396AC5A028BA9853802A5606378C0BAFD31427480D70059C9344`。
+- 安装：vivo 的外部来源确认页在点击“继续安装”后消失；改用 ADB 推送 APK 并执行 `pm install -r -d`，返回 `Success`，包随后可解析并启动 `com.kege.snut/.MainActivity`。
+- UI：等待 WebView 加载后可见虚构课表的今日/整周视图；页脚的“导出日历 (.ics)”按钮可点击。
+- 分享：点击导出后，实体系统 `com.android.intentresolver/.ChooserActivity` 成功出现；分享卡片显示 `kege-timetable.ics`，系统 Intent 为 `ACTION_SEND` / `text/calendar`。没有选择任何接收应用，没有发送或导入文件。
+- 结论：实体机分享面板链路 PASS；日历应用实际 importer 未验证，因此不能把 T-44 的最终导入验收标为完成。没有真实学校访问、真实登录或凭据操作。

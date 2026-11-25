@@ -14,6 +14,7 @@ ROUTES = {
     "/style.css": ("web/style.css", "text/css"),
     "/favicon.svg": ("web/favicon.svg", "image/svg+xml"),
     "/data/periods.js": ("web/data/periods.js", "application/javascript"),
+    "/data/calendar_export.js": ("web/data/calendar_export.js", "application/javascript"),
     "/data/periods.json": ("web/data/periods.json", "application/json"),
     "/data/timetable.js": ("web/data/timetable.js", "application/javascript"),
     "/api/timetable": ("contract/golden/preview.json", "application/json"),

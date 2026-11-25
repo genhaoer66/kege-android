@@ -4,8 +4,8 @@
 
 - T-04 实体认证/EAMS 会话曾由用户本人报告通过；这不构成真实课表读取验收。本轮没有使用对话中粘贴的凭据、没有读取私密凭据文件，也没有访问教务或学习通真实系统。
 - T-47 只读探针和人工验证码流程已实现；用户最近报告验证码步骤后退出码 9。修订版仅细化固定安全拒绝类别和认证/课表粗阶段，不放宽只读限制；是否复测待用户决定。无真实课表验收或脱敏样本。
-- T-48 日历导出/课前提醒/小组件等待 T-45 作息时刻逐行确认；考试提醒等 T-U1/T-U2 与 T-60。T-U1 脱敏教务样本、F1 协议草案确认、T-80 手机扫码和 T-93 验收仍待处理。T-02 实体机预览安装和 UI 烟测已完成；按用户要求不做断网冷启动，不将该项列为待办。
-- 最新离线回归：`python scripts/check_offline.py` Python 66/66、Node 54/54 通过；Golden/作息检查通过，缺少真实脱敏样本时按设计跳过。`python scripts/check_source_untouched.py` 通过，两个只读基线均匹配。
+- T-44 日历导出已完成实体 Android 14 的离线 UI 与系统分享面板验证；实际导入日历应用仍待用户选择接收端后验收。T-50 仍等待 T-44 导入验收；T-52 可独立推进。考试提醒等 T-U1/T-U2 与 T-60 仍待处理。T-U1 脱敏教务样本、F1 协议草案确认、T-80 手机扫码和 T-93 验收仍待处理。按用户要求不做断网冷启动。
+- 最新离线回归：`python scripts/check_offline.py` Python 70/70、Node 59/59 通过；Golden/作息检查通过，缺少真实脱敏样本时按设计跳过。`python scripts/check_source_untouched.py` 通过，两个只读基线均匹配。
 - T-80/G1 Python 局域网本地桥代码与本机 mock 已完成；并非真实系统或手机浏览器验收。手机浏览器验收仍待用户；局域网 HTTP 无 TLS 风险不可忽略。
 - 当前不是可正式发布软件；T-91/92 最终审计与文档验收、T-93 用户自管签名与真机验收未完成。mock 与用户报告不等于真实课表同步验收。
 
@@ -501,8 +501,7 @@ Baseline matches: hangyuantong 2c3b7b1
 ## 待用户处理
 
 - T-47：手动验证码实现完成并复核后，由用户本人按本机 PowerShell 步骤运行探针；不得把账号、密码、验证码或原始样本发给 Codex。
-- T-45：逐行核对作息时间转录并书面确认；确认前不实现依赖具体时刻的日历导出、提醒和小组件。
-- T-02：最新离线预览已安装至实体 Android 设备并完成 UI 冒烟；完整离线真机验收仍未完成。
+- T-02：此前已完成实体 Android 设备安装及 UI 冒烟；按用户决定，不补做断网冷启动验证。
 - T-U1：用户提供脱敏教务页面与对应参数样本；此前不猜接口。
 - F1：用户确认 `docs/CHAOXING.md` 中的登录流程后再实现只读查询。
 - T-93：用户自行保管发布签名密钥，并组织两位同学真机验收；密钥不交给 Codex。
@@ -586,7 +585,7 @@ Baseline matches: hangyuantong 2c3b7b1
 
 ### 待用户处理
 
-- T-02：若要补做离线模式验证，请确认可在手机上短暂切换飞行模式并恢复网络；本轮未改动网络开关。完整安装→今日/整周/详情→离线冷启动验收仍待补齐。
+- 后续决定：用户明确不补做断网冷启动验证，本轮未改动网络开关。
 ## 2026-11-25：T-47 用户报告失败后的安全诊断增强
 
 - 用户报告其本人在 PowerShell 运行探针，显示验证码图片提示，随后退出码为 1 并只显示通用失败。该现象不能判断验证码、认证、网络或课表阶段；未将其记为限流，也未确认真实课表读取成功。
@@ -607,3 +606,45 @@ Baseline matches: hangyuantong 2c3b7b1
 ### 待用户处理
 
 - T-47：当前修订版仅提供更细的固定诊断；是否稍后由用户本人再运行一次只读探针由用户决定。若运行，只需回报 CLI 固定提示和退出码；不要发送账号、密码、验证码、截图或原始页面。此前退出码 9 不可当作成功或失败登录结论。
+
+
+## 2026-11-25：T-45 作息时刻确认与 T-44 日历导出
+
+### 用户确认
+
+- 用户确认 `web/data/periods.json` 中南、北校区的教学时刻准确。
+- 起床、早操、早餐及第 11 行属于日常作息，不参与课程计算；日历导出只采用第 1–10 教学节次。
+
+### T-44 实施
+
+- 新增纯 JavaScript iCalendar 导出器：从本机课表快照读取位图周号，依学期起始周一计算事件日期，不对位图周次加一；按已选校区的季节从 `periods.json` 取大节时刻，时区为 `Asia/Shanghai`。
+- 按大节聚合两节的映射，避免同一大节产生重复事件；UTF-8 行折叠、字段转义、隐私事件标记、边界周次和无效输入均有测试。日常行与越界第 11 节不进入事件。
+- Web 端提供 `.ics` 下载；Android 预览与网络 mock 使用私有缓存 + `content://` `CalendarShareProvider`，通过系统分享菜单发出临时只读 URI。未申请日历读写权限；真实数据只在用户设备选择分享时离开应用。
+- 导出处理在统一前端 `api()` 入口本地拦截，不进入学校请求、`NativeApi` 或 G1 HTTP transport。桌面预览与浏览器本地桥均允许加载导出脚本。
+- T-43/A7 本机学期切换依赖此前已实现；T-50/T-52 尚未开工；T-51 等 T-60 用户提供脱敏考试样本。
+
+### 定向验证
+
+- `node --test tests/calendar_export.test.js tests/api_frontend_contract.test.js`：6/6 通过；覆盖周次偏移、校区时刻、周末日期、日常作息剔除、iCalendar 转义与 UTF-8 折行。
+- `python -m unittest tests.test_calendar_share tests.test_bridge_local tests.test_network_builder -v`：20 项通过；`python -m unittest tests.test_real_probe -v`：24 项通过（更新了扫描器可识别的合成 fixture 前缀）。
+- `python scripts/build_apk.py --clean`：首次因本 shell 未设置 `ANDROID_HOME` 未启动；设置 `JAVA_HOME=D:\AndroidDev\jdk-17`、`ANDROID_HOME=D:\AndroidDev\sdk` 后构建成功，APK 零权限且资源 allowlist 校验通过。
+- `python scripts/build_network_apk.py --variant mock`：首次因 OpenSSL 未在 PATH 未启动；加入本机 Git 随附 OpenSSL 路径后构建成功，权限及资源边界校验通过，仅生成本地 mock 包，未安装或访问学校系统。
+- 构建输出含 Android deprecated API 与 ZIP header 警告；签名验证和 APK 边界检查均成功。最终 SHA-256：离线预览 `610E73B1DF17396AC5A028BA9853802A5606378C0BAFD31427480D70059C9344`；网络 mock `71F708D9F91848FE63C906ACEB85132EFFCA0D4C1C9E41C7A705BF8D178CDE03`。
+- `emulator-5558` 安装并启动离线 APK，今日页及导出按钮可见；点击导出后 Android 分享面板成功打开。临时 ADB root 仅用于读取应用私有缓存中的测试 `.ics`，随后已恢复普通 ADB。文件 4,814 字节、13 个事件；周次偏移与日期断言通过，首事件 `2026-11-23 08:00–09:50`（Asia/Shanghai），日常作息未导出。未选接收应用、未实际导入系统日历，故 importer 验收仍未完成；未触碰实体手机。
+- `python scripts/check_offline.py`：退出码 0；Python `Ran 70 tests ... OK`，Node `59 pass / 0 fail`。`python scripts/check_source_untouched.py`：通过。`python scripts/check_native_bridge.py`：通过。
+- `python scripts/check_privacy.py`：初次扫到 `tests/test_real_probe.py` 的两条非敏感合成探针测试值；改用 `fixture-` 前缀后当前树 138 个文本文件扫描通过。Git 历史未扫描，T-91 仍未完成。
+
+### 待用户处理
+
+- T-47 是否由用户本人自行重试本地修订版探针仍由用户决定；Codex 不访问真实系统。
+- T-U1 教务脱敏页面样本、F1 学习通协议确认、T-80 手机扫码条件与 T-93 发布签名/同学验收仍待用户。
+- T-44：使用预览的虚构课表将 `.ics` 导入支持导入的日历应用，推荐导入到单独的测试日历，核对第 1、3、4 周的工程制图日期和 `08:00–09:50` 时段（北京时间）。导出逻辑与模拟器分享已验证，实际导入仍待验收。
+
+
+## 2026-11-25：实体 Android 14 安装与 T-44 系统分享验证
+
+- 本轮仅使用用户连接的实体 Android 14 手机，不使用电脑模拟器；未访问真实教务/学习通系统，未读取或使用任何真实凭据。
+- vivo 安装确认页在用户点击“继续安装”后自行消失；随后通过 ADB 将同一份 `dist/kege-preview.apk` 推送到设备并执行 `pm install -r -d`，设备返回 `Success`。包名 `com.kege.snut`、版本 `0.1.0-preview`，已安装 APK 拉回后的 SHA-256 与本地构建产物一致：`610E73B1DF17396AC5A028BA9853802A5606378C0BAFD31427480D70059C9344`。
+- 实体机冷启动后课格页面正常显示，今日/整周视图可用；滚动至页脚后点击“导出日历 (.ics)”，系统 `ChooserActivity` 成功打开，分享预览显示 `kege-timetable.ics`，Intent 类型为 `text/calendar`。未选择接收应用、未发送文件、未导入系统日历。
+- 本次验证确认 Android `content://` 分享链路能在实体机打开系统分享面板；不等同于系统日历 importer 验收。由于未选择接收端，T-44 的“实际导入日历后日期/时刻”仍待用户在手机上选一个测试日历应用完成。
+- 验证后已返回课格主界面。未启用飞行模式，未执行断网冷启动验证，符合用户明确要求。

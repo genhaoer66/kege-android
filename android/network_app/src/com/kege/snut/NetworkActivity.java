@@ -65,6 +65,7 @@ public final class NetworkActivity extends Activity {
         }
         bridge = t04Mode ? new NativeBridge(web, allowedHosts, false) : new NativeBridge(web, allowedHosts);
         web.addJavascriptInterface(bridge, "NativeBridge");
+        if (!t04Mode) web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
         if (!t04Mode && "1".equals(extra("testClearCookies", "0"))) {
             // Emulator-only recovery test hook; not present in the T-04 variant.
             bridge.clearCookies();
@@ -120,7 +121,7 @@ public final class NetworkActivity extends Activity {
         if (path.equals("/app.js")) return "app.js";
         if (path.equals("/style.css")) return "style.css";
         if (path.equals("/favicon.svg")) return "favicon.svg";
-        if (path.equals("/data/periods.js") || path.equals("/data/periods.json") || path.equals("/data/timetable.js")) return path.substring(1);
+        if (path.equals("/data/periods.js") || path.equals("/data/periods.json") || path.equals("/data/calendar_export.js") || path.equals("/data/timetable.js")) return path.substring(1);
         if (path.startsWith("/native/") && path.endsWith(".js")) return path.substring(1);
         return null;
     }
