@@ -62,6 +62,26 @@ class ProbeAuthFailure(ProbeError):
     """Authentication failed without exposing response details."""
 
 
+class ProbeCourseFailure(ProbeError):
+    """Timetable request or parsing failed without exposing response details."""
+
+
+class ProbeNetworkFailure(ProbeError):
+    """A bounded probe request failed; stage is a safe local category."""
+
+    def __init__(self, stage):
+        self.stage = stage if stage in ("login", "timetable") else "login"
+        super(ProbeNetworkFailure, self).__init__(self.stage)
+
+
+class ProbeStageFailure(ProbeError):
+    """An unexpected local failure in a known safe probe stage."""
+
+    def __init__(self, stage):
+        self.stage = stage if stage in ("login", "timetable") else "login"
+        super(ProbeStageFailure, self).__init__(self.stage)
+
+
 class ProbeSafetyError(ProbeError):
     """A request is outside the explicit read-only allowlist."""
 
@@ -553,6 +573,7 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
     raw_dir = Path(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
     client = None
+    stage = "login"
     try:
         with _quiet_logging():
             client = _build_client(username, password, raw_dir)
@@ -571,6 +592,7 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
                     _manual_captcha_login(
                         client, raw_dir, CoreCaptchaRequired, prepared=False
                     )
+            stage = "timetable"
             _read_full_timetable(client)
     except ProbeError:
         raise
@@ -587,10 +609,10 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
         if isinstance(exc, CoreAuthError):
             raise ProbeAuthFailure("login failed") from None
         if isinstance(exc, CourseError):
-            raise ProbeError("course query failed") from None
+            raise ProbeCourseFailure("course query failed") from None
         if isinstance(exc, requests.RequestException):
-            raise ProbeError("network request failed") from None
-        raise ProbeError("probe failed") from None
+            raise ProbeNetworkFailure(stage) from None
+        raise ProbeStageFailure(stage) from None
     finally:
         if client is not None:
             try:
@@ -598,10 +620,15 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
             except Exception:
                 pass
 
-    sanitize_saved_response(
-        raw_dir, fixture_path, golden_path, secret_values=(username, password)
-    )
-    return compare_sanitized_sample(fixture_path, emit=True)
+    try:
+        sanitize_saved_response(
+            raw_dir, fixture_path, golden_path, secret_values=(username, password)
+        )
+        return compare_sanitized_sample(fixture_path, emit=True)
+    except ProbeError:
+        raise
+    except Exception:
+        raise ProbeStageFailure("timetable") from None
 
 
 def _sanitize_only(args):
@@ -644,6 +671,23 @@ def main(argv=None):
     except ProbeCaptchaRequired:
         print("需要验证码，已停止本轮")
         return 3
+    except ProbeAuthFailure:
+        print("认证阶段未通过；细节已隐藏，本轮已停止")
+        return 6
+    except ProbeNetworkFailure as exc:
+        label = "课表读取" if exc.stage == "timetable" else "认证"
+        print("{}阶段网络请求失败；本轮已停止，未自动重试".format(label))
+        return 7
+    except ProbeCourseFailure:
+        print("课表读取阶段未完成；服务端响应或本地解析失败，细节已隐藏")
+        return 8
+    except ProbeSafetyError:
+        print("安全边界检查未通过；本轮已停止")
+        return 9
+    except ProbeStageFailure as exc:
+        label = "课表读取" if exc.stage == "timetable" else "认证"
+        print("{}阶段本地处理失败；细节已隐藏，本轮已停止".format(label))
+        return 10
     except ProbeThrottle:
         print("\u68c0\u6d4b\u5230\u9650\u6d41\uff0c\u5df2\u505c\u6b62\u672c\u8f6e")
         return 4

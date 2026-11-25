@@ -41,6 +41,35 @@ class RealProbeTest(unittest.TestCase):
         self.assertNotIn(username, output.getvalue() + errors.getvalue())
         self.assertNotIn(password, output.getvalue() + errors.getvalue())
 
+    def test_main_labels_auth_failure_without_server_details(self):
+        username = "auth-test-user-marker"
+        password = "auth-test-password-marker"
+        output = io.StringIO()
+        with patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
+                patch.object(real_probe, "run_probe",
+                             side_effect=real_probe.ProbeAuthFailure("server-private-detail")), \
+                redirect_stdout(output):
+            result = real_probe.main([])
+        self.assertEqual(result, 6)
+        self.assertIn("认证阶段未通过", output.getvalue())
+        self.assertNotIn("server-private-detail", output.getvalue())
+        self.assertNotIn(username, output.getvalue())
+        self.assertNotIn(password, output.getvalue())
+
+    def test_main_reports_safe_failure_stage_without_exception_details(self):
+        username = "stage-test-user-marker"
+        password = "stage-test-password-marker"
+        output = io.StringIO()
+        with patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
+                patch.object(real_probe, "run_probe",
+                             side_effect=real_probe.ProbeNetworkFailure("timetable")), \
+                redirect_stdout(output):
+            result = real_probe.main([])
+        self.assertEqual(result, 7)
+        self.assertIn("课表读取阶段网络请求失败", output.getvalue())
+        self.assertNotIn(username, output.getvalue())
+        self.assertNotIn(password, output.getvalue())
+
     def test_adapter_enforces_three_second_gap(self):
         with tempfile.TemporaryDirectory() as temp:
             adapter = real_probe.ProbeAdapter(temp, min_interval=3, max_requests=8)
