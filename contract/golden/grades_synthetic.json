@@ -1,0 +1,40 @@
+{
+  "grades": [
+    {
+      "semester": "2032-2033 1",
+      "name": "虚构基础课 & 实验",
+      "kind": "必修",
+      "credits": "2.50",
+      "overall": "51",
+      "final": "不及格",
+      "gpa": "0.00"
+    },
+    {
+      "semester": "2032-2033 2",
+      "name": "虚构基础课 & 实验",
+      "kind": "必修",
+      "credits": "2.50",
+      "overall": "85",
+      "final": "82",
+      "gpa": "3.20"
+    },
+    {
+      "semester": "2032-2033 2",
+      "name": "虚构实践课",
+      "kind": "选修",
+      "credits": "1",
+      "overall": null,
+      "final": "合格",
+      "gpa": "0"
+    },
+    {
+      "semester": "2032-2033 2",
+      "name": "虚构研习课",
+      "kind": null,
+      "credits": "1.5",
+      "overall": "良好",
+      "final": "B+",
+      "gpa": "3.50"
+    }
+  ]
+}

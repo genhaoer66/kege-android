@@ -18,6 +18,7 @@ STATIC_TYPES = {
     "/data/periods.json": "application/json",
     "/data/timetable.js": "application/javascript",
     "/data/exams.js": "application/javascript",
+    "/native/parse_html_table.js": "application/javascript",
     "/native/parse_exams.js": "application/javascript",
     "/native/local_bridge_client.js": "application/javascript",
 }

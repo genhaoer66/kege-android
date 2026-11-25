@@ -17,6 +17,7 @@ ROUTES = {
     "/data/calendar_export.js": ("web/data/calendar_export.js", "application/javascript"),
     "/data/periods.json": ("web/data/periods.json", "application/json"),
     "/data/timetable.js": ("web/data/timetable.js", "application/javascript"),
+    "/native/parse_html_table.js": ("web/native/parse_html_table.js", "application/javascript"),
     "/native/parse_exams.js": ("web/native/parse_exams.js", "application/javascript"),
     "/data/exams.js": ("web/data/exams.js", "application/javascript"),
     "/data/exams_preview.json": ("contract/fixtures/exams_preview.json", "application/json"),
