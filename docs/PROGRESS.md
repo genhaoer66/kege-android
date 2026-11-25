@@ -518,3 +518,7 @@ Baseline matches: hangyuantong 2c3b7b1
 - 尚未由用户运行真实探针；验证码、人机操作及脱敏后的结果仍待用户自行执行并复核。
 
 - 用户操作说明：在本机 PowerShell 按原有私密方式设置 `SNUT_USER` / `SNUT_PASS` 后运行 `python scripts/real_probe.py`。若提示验证码，打开命令显示的 `samples/private/real/captcha.png`，在终端提示处输入（不回显）；最多三次。结束后不要把账号、验证码、原始页面或私有目录内容贴给 Codex，只报告非敏感的结果状态。
+
+## T-48 接续状态（2026-11-25）
+
+- `tasks/T-48.md` 已按权威计划 T-44/T-50/T-51/T-52 重建。当前日历、上课提醒、小组件均等 T-45 作息表书面确认；考试提醒还等 T-U1/T-U2 样本与 T-60，暂未开工，避免虚构时刻或接口。
