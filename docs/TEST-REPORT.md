@@ -8,8 +8,8 @@
 
 - Windows；Python 3.8.6；Node.js 24.18.0；Temurin JDK 17.0.21；Android SDK Platform 34 / Build Tools 34.0.0。
 - Android Emulator `emulator-5558`，API 34；本轮将离线预览安装到一台实体 Android 14 手机并完成 UI 冒烟，未改动模拟器。
-- 离线预览 APK：`dist/kege-preview.apk`，SHA-256 `610E73B1DF17396AC5A028BA9853802A5606378C0BAFD31427480D70059C9344`（2026-11-25 由最新源码重建）。
-- 网络 mock APK：`dist/kege-network.apk`，SHA-256 `71F708D9F91848FE63C906ACEB85132EFFCA0D4C1C9E41C7A705BF8D178CDE03`。
+- 离线预览 APK：`dist/kege-preview.apk`，SHA-256 `B15B0A94AB51F29B1309D4005AF29E6810378A1D2D58EB92FE68AA968FDB6C6A`（2026-11-25 由最新源码重建）。
+- 网络 mock APK：`dist/kege-network.apk`，SHA-256 `FE169B242AC0753BC57A28CE509F2C37315F7F344619A7041BA81412417A144C`。
 - 两个 APK 都是调试签名测试包；网络包只用于本机 mock/fixture，不用于真实账号或生产。构建输出含 Java deprecated API 和 ZIP header 警告，但构建器边界校验成功。
 
 ## 任务批次 2 结果
@@ -136,3 +136,11 @@ python scripts/build_apk.py --clean
 - UI：等待 WebView 加载后可见虚构课表的今日/整周视图；页脚的“导出日历 (.ics)”按钮可点击。
 - 分享：点击导出后，实体系统 `com.android.intentresolver/.ChooserActivity` 成功出现；分享卡片显示 `kege-timetable.ics`，系统 Intent 为 `ACTION_SEND` / `text/calendar`。没有选择任何接收应用，没有发送或导入文件。
 - 结论：实体机分享面板链路 PASS；日历应用实际 importer 未验证，因此不能把 T-44 的最终导入验收标为完成。没有真实学校访问、真实登录或凭据操作。
+
+
+## 2026-11-25：T-44 vivo 日历导入预览
+
+- 仅用连接的实体 Android 14 手机；更新通过 `adb install -r --no-streaming` 返回 `Success`，已安装 APK 哈希与最新离线产物一致。
+- “导出日历 (.ics) → 用日历应用打开 → 日历”：vivo 自带日历成功读取 `content://` 中的样例文件并列出多条待导入事件。工程制图第 1、3、4 周落在 2026-11-23、2026-12-07、2026-12-14，均为 08:00–09:50（北京时间）。未点击保存或导入按钮，未写入个人日历。
+- “分享 .ics 文件”打开系统分享面板，预览显示 `kege-timetable.ics`；未选择分享接收方。两条路径均不申请日历权限。
+- 最终离线回归 Python 70/70、Node 59/59；源项目边界及当前树隐私扫描通过。网络 mock 更新版只构建并检查签名、资源和权限边界，未安装。未做断网冷启动和真实系统访问。

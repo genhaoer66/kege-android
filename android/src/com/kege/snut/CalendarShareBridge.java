@@ -1,6 +1,7 @@
 package com.kege.snut;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
@@ -17,6 +18,7 @@ import java.util.Arrays;
  * 为什么：把用户明确请求导出的日历放入应用私有缓存，再交由系统分享面板通过受限 URI 读取。
  */
 public final class CalendarShareBridge {
+    private static final String CALENDAR_MIME = "text/calendar";
     private static final int MAX_BYTES = 1024 * 1024;
     private static final long MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -48,17 +50,32 @@ public final class CalendarShareBridge {
         prune(directory, file);
 
         Uri uri = Uri.parse("content://" + activity.getPackageName() + ".calendar/" + token + ".ics");
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/calendar");
-        send.putExtra(Intent.EXTRA_STREAM, uri);
-        send.setClipData(ClipData.newUri(activity.getContentResolver(), "课表日历", uri));
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        Intent chooser = Intent.createChooser(send, "分享课表日历");
-        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         activity.runOnUiThread(() -> {
-            if (!activity.isFinishing() && !activity.isDestroyed()) activity.startActivity(chooser);
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            new AlertDialog.Builder(activity)
+                .setTitle("导出课表日历")
+                .setItems(new CharSequence[]{"用日历应用打开", "分享 .ics 文件"},
+                    (dialog, choice) -> launchChooser(uri, choice == 0))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
         });
         return true;
+    }
+
+    private void launchChooser(Uri uri, boolean open) {
+        // Some Android calendars handle VIEW but do not advertise a SEND target.
+        Intent target = new Intent(open ? Intent.ACTION_VIEW : Intent.ACTION_SEND);
+        if (open) {
+            target.setDataAndType(uri, CALENDAR_MIME);
+        } else {
+            target.setType(CALENDAR_MIME);
+            target.putExtra(Intent.EXTRA_STREAM, uri);
+        }
+        target.setClipData(ClipData.newUri(activity.getContentResolver(), "课表日历", uri));
+        target.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(target, open ? "打开课表日历" : "分享课表日历");
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        activity.startActivity(chooser);
     }
 
     private static void prune(File directory, File current) {

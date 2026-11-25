@@ -503,7 +503,7 @@
       return api("/api/calendar/export", {ics: ics}, "POST");
     }).then(function (result) {
       if (!result || result.status !== 200) throw new Error(result && result.body && result.body.error || "导出失败");
-      var message = result.body && result.body.shared ? "已打开系统分享菜单" : "日历文件已下载";
+      var message = result.body && result.body.shared ? "已生成日历文件" : "日历文件已下载";
       var status = node("span", "calendar-status", message);
       status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite"); footer.appendChild(status);
     }).catch(function (error) {

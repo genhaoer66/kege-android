@@ -29,8 +29,12 @@ class CalendarShareBoundaryTest(unittest.TestCase):
         self.assertIn('"r".equals(mode)', provider)
         self.assertIn('[0-9a-f]{32}\\\\.ics', provider)
         self.assertIn('getCacheDir(), "calendar-exports"', bridge)
-        self.assertIn("Intent.ACTION_SEND", bridge)
+        self.assertIn("Intent.ACTION_VIEW : Intent.ACTION_SEND", bridge)
+        self.assertIn("target.setDataAndType(uri, CALENDAR_MIME)", bridge)
+        self.assertIn("target.putExtra(Intent.EXTRA_STREAM, uri)", bridge)
+        self.assertIn("Intent.createChooser(target,", bridge)
         self.assertIn('"text/calendar"', bridge)
+        self.assertNotIn("FLAG_GRANT_WRITE_URI_PERMISSION", bridge)
         self.assertIn("FLAG_GRANT_READ_URI_PERMISSION", bridge)
         self.assertNotIn("file://", bridge)
 

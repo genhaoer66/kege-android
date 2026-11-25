@@ -23,7 +23,7 @@
 | `GET /api/exemption` | 拟定 | 计划书 D4 免修只读展示；等待样本，当前返回 `not_implemented`。 |
 | `GET /api/todo` | 拟定 | 计划书 F1 学习通待办只读；协议样本未具备，当前返回 `not_implemented`。 |
 | `GET/POST /api/settings` | 已实现 | 只读写本机校区、后台刷新约束、已同步学期起始日和当前本地学期选择。 |
-| `POST /api/calendar/export` | 已实现（本地客户端能力） | 仅接收本机生成的 iCalendar 文本并交给 Android `content://` 分享，或在浏览器下载；不进入学校接口、NativeApi 或本地桥网络请求。 |
+| `POST /api/calendar/export` | 已实现（本地客户端能力） | 仅接收本机生成的 iCalendar 文本并交给 Android 以 `content://` 打开或分享，或在浏览器下载；不进入学校接口、NativeApi 或本地桥网络请求。 |
 
 本次核对的原计划路径均能对应计划书 §5 的 T-10 契约范围或 A7 本机学期缓存，故路径状态为“已实现/拟定”，没有将其中任何路径标成“不做”。日历导出是只在客户端处理的本地能力，不能借此发起学校请求。计划书 §2 未列入的学校写操作、选课提交、评教提交、签到、刷课、答题和交作业均为**不做**，没有对应 API 路径。
 
@@ -75,7 +75,7 @@ G1 HTTP 服务要求 `Authorization: Bearer <随机口令>`；缺少/错误口�
 
 ### `POST /api/calendar/export`（本机客户端能力）
 
-调用方传 `{ics: string}`。共享前端在校验大小及 VCALENDAR 边界后直接调用 Android `KegeCalendarShare`，通过私有 `CalendarShareProvider` 的 `content://` URI 与 `ACTION_SEND` 打开系统分享菜单；普通浏览器下载 `.ics` 文件。该路径不进入 `NativeApi`、本地桥或学校网络 transport，不需要日历读写权限。导出事件只根据本机课表快照、已设置的学期周一和校区作息生成，时区为 `Asia/Shanghai`。
+调用方传 `{ics: string}`。共享前端在校验大小及 VCALENDAR 边界后直接调用 Android `KegeCalendarShare`，在 Android 选择“用日历应用打开”（`ACTION_VIEW`）或“分享 .ics 文件”（`ACTION_SEND`），两者均通过私有 `CalendarShareProvider` 提供临时只读 `content://` URI；普通浏览器下载 `.ics` 文件。该路径不进入 `NativeApi`、本地桥或学校网络 transport，不需要日历读写权限。导出事件只根据本机课表快照、已设置的学期周一和校区作息生成，时区为 `Asia/Shanghai`。
 
 ### `GET/POST /api/settings`
 
