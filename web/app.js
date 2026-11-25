@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   var VIEW_KEY = "snut.view";
+  var examView = null;
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
   var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, settingsTrigger: null, settings: null, semesters: [], originalSemesterStart: null};
   var POEMS = [
@@ -324,6 +325,7 @@
     try { handleSnapshot(result); } catch (error) { showPageError(error); }
   }
   function boot() {
+    if (examView) examView.sync(false);
     state.data = null; setPage("boot");
     return api("/api/timetable").then(receiveSnapshot, function () { showFatal(null); });
   }
@@ -347,6 +349,7 @@
     state.view = readStored(VIEW_KEY, "today") === "week" ? "week" : "today";
     var poem = POEMS[Math.floor(Math.random() * POEMS.length)];
     $("poem").textContent = "今日一句：" + poem[0] + " —— " + poem[1];
+    if (examView) examView.sync(data.demo === true && !window.KegeApi);
     setPage("app"); render();
     Promise.all([api("/api/settings", null, "GET"), api("/api/semesters", null, "GET")]).then(function (results) {
       if (state.data !== data || results[0].status !== 200 || results[1].status !== 200) return;
@@ -644,7 +647,7 @@
   }
   function renderTabs() {
     var desktop = window.matchMedia("(min-width: 1024px)").matches;
-    $("view-tabs").hidden = desktop;
+    $("view-tabs").hidden = desktop || !$("exam-page").hidden;
     ["today", "week"].forEach(function (view) {
       var selected = state.view === view;
       $("tab-" + view).setAttribute("aria-selected", selected ? "true" : "false");
@@ -708,7 +711,7 @@
         if (state.logoutTrigger) state.logoutTrigger.focus();
         return true;
       }
-      if ($("sheet").hidden) return false;
+      if ($("sheet").hidden) return !!(examView && examView.close(true));
       closeSheet();
       return true;
     };
@@ -841,6 +844,10 @@
         if (event.key === "Tab") { event.preventDefault(); $("sheet-close").focus(); }
         return;
       }
+      if (!$("exam-page").hidden) {
+        if (event.key === "Escape" && event.target.tagName !== "SELECT") { event.preventDefault(); examView.close(true); }
+        return;
+      }
       if (!state.data || $("pane-week").hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable) return;
       if ($("grid-scroll").contains(event.target)) return;
       if (event.key === "ArrowLeft") { event.preventDefault(); changeWeek(state.week - 1); }
@@ -854,6 +861,16 @@
       }
     });
     window.addEventListener("resize", function () { if (state.data) renderTabs(); });
+  }
+  if (window.KegeExams && typeof window.parseExamTable === "function") {
+    // The sample query is only enabled by the offline preview capability, never by an authenticated backend.
+    var previewExamQuery = window.KegeExams.createPreviewQuery(function () {
+      return fetch("/data/exams_preview.json", {cache: "no-store"}).then(function (response) {
+        if (!response.ok) throw new Error("Missing exam preview data");
+        return response.json();
+      });
+    }, window.parseExamTable, function () { return new Date(); });
+    examView = window.KegeExams.createView($, node, previewExamQuery, renderTabs);
   }
   bindEvents();
   window.KegeAppReload = boot;

@@ -52,6 +52,9 @@ public class MainActivity extends Activity {
                     if (path.equals("/data/calendar_export.js")) return asset("data/calendar_export.js", "application/javascript");
                     if (path.equals("/data/periods.js")) return asset("data/periods.js", "application/javascript");
                     if (path.equals("/data/timetable.js")) return asset("data/timetable.js", "application/javascript");
+                    if (path.equals("/native/parse_exams.js")) return asset("native/parse_exams.js", "application/javascript");
+                    if (path.equals("/data/exams.js")) return asset("data/exams.js", "application/javascript");
+                    if (path.equals("/data/exams_preview.json")) return asset("data/exams_preview.json", "application/json");
                     if (path.equals("/index.html")) return asset("index.html", "text/html");
                     if (path.equals("/style.css")) return asset("style.css", "text/css");
                     if (path.equals("/app.js")) return asset("app.js", "application/javascript");

@@ -19,6 +19,9 @@ PREVIEW_ASSETS = {
     "data/periods.js": ROOT / "web/data/periods.js",
     "data/calendar_export.js": ROOT / "web/data/calendar_export.js",
     "data/timetable.js": ROOT / "web/data/timetable.js",
+    "native/parse_exams.js": ROOT / "web/native/parse_exams.js",
+    "data/exams.js": ROOT / "web/data/exams.js",
+    "data/exams_preview.json": ROOT / "contract/fixtures/exams_preview.json",
 }
 
 

@@ -122,7 +122,7 @@ public final class NetworkActivity extends Activity {
         if (path.equals("/app.js")) return "app.js";
         if (path.equals("/style.css")) return "style.css";
         if (path.equals("/favicon.svg")) return "favicon.svg";
-        if (path.equals("/data/periods.js") || path.equals("/data/periods.json") || path.equals("/data/calendar_export.js") || path.equals("/data/timetable.js")) return path.substring(1);
+        if (path.equals("/data/periods.js") || path.equals("/data/periods.json") || path.equals("/data/calendar_export.js") || path.equals("/data/timetable.js") || path.equals("/data/exams.js")) return path.substring(1);
         if (path.startsWith("/native/") && path.endsWith(".js")) return path.substring(1);
         return null;
     }

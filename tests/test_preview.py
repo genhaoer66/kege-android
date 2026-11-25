@@ -33,9 +33,12 @@ class PreviewTest(unittest.TestCase):
             try:
                 origin = "http://127.0.0.1:{}".format(server.server_port)
                 for path in ("/", "/app.js", "/style.css", "/favicon.svg", "/data/periods.js",
-                             "/data/calendar_export.js", "/data/periods.json", "/data/timetable.js"):
+                             "/data/calendar_export.js", "/data/periods.json", "/data/timetable.js",
+                             "/data/exams.js", "/native/parse_exams.js"):
                     with urlopen(origin + path, timeout=3) as response:
                         self.assertTrue(response.read())
+                with urlopen(origin + "/data/exams_preview.json", timeout=3) as response:
+                    self.assertTrue(json.load(response)["demo"])
                 with urlopen(origin + "/api/timetable", timeout=3) as response:
                     self.assertEqual(json.load(response), preview())
                 with urlopen(origin + "/api/semesters", timeout=3) as response:

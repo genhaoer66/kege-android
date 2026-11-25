@@ -260,3 +260,32 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 #footer .calendar-export-button {margin-top:8px;min-height:40px;padding:0 14px;border:1px solid var(--accent);color:var(--accent);font-size:var(--fs-small)}
 #footer .calendar-export-button:active {background:var(--accent-soft)}
 #footer .calendar-status {display:block;margin-top:6px}
+
+/* Exam preview reuses the timetable palette, but lets the date anchor each record. */
+.bar-inner {gap:8px}
+.bar-info {display:flex;align-items:center;gap:8px}
+#exam-entry {color:var(--accent);background:var(--surface);border:1px solid var(--border);min-height:var(--tap);padding:0 9px;font-size:var(--fs-small);font-weight:600}
+.exam-page {max-width:740px;padding-top:16px;padding-bottom:calc(32px + env(safe-area-inset-bottom));overflow-wrap:anywhere}
+#exam-back {display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:600;padding:0 6px;margin-left:-6px}
+#exam-back span {font-size:22px;line-height:1}
+#exam-title {font-size:var(--fs-display);line-height:34px;margin-top:8px}
+.exam-notice {font-size:var(--fs-small);line-height:20px;margin-top:6px;color:var(--text-2)}
+.exam-filters {min-width:0;display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;margin:20px 0 0;padding:0 0 20px;border:0;border-bottom:1px solid var(--border)}
+.exam-filters label {display:block;font-size:var(--fs-small);font-weight:600;color:var(--text-2);margin-bottom:5px}
+.exam-filters select {width:100%;min-height:var(--tap);padding:0 8px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);color:var(--text);font:inherit;font-size:var(--fs-small);text-overflow:ellipsis}
+.exam-result-message {margin-top:14px;color:var(--text-2);font-size:var(--fs-small);line-height:20px}
+#exam-retry {margin-top:12px;color:var(--accent)}
+.exam-list {list-style:none;margin:2px 0 0;padding:0}
+.exam-item {display:grid;grid-template-columns:minmax(85px,22%) minmax(0,1fr);gap:12px;border-bottom:1px solid var(--border);padding:16px 0}
+.exam-date {display:flex;flex-direction:column;gap:2px;color:var(--text-2);font-size:var(--fs-small);font-variant-numeric:tabular-nums}
+.exam-date time {color:var(--text);font-size:var(--fs-h3);font-weight:600;white-space:nowrap}
+.exam-item-heading {display:flex;align-items:center;flex-wrap:wrap;column-gap:8px;row-gap:4px}
+.exam-item-heading h3 {font-size:var(--fs-h3);line-height:24px}
+.exam-state {display:inline-block;padding:0 6px;background:var(--surface-2);border-radius:var(--r-sm);color:var(--text-2);font-size:var(--fs-cap);line-height:20px}
+.exam-state[data-status="scheduled"] {background:var(--accent-soft);color:var(--accent)}
+.exam-state[data-status="pending"] {background:var(--today);color:var(--warn)}
+.exam-time {margin-top:3px;color:var(--text);font-variant-numeric:tabular-nums}
+.exam-place {color:var(--text-2);font-size:var(--fs-small)}
+@media (max-width:420px) { .bar-info {gap:5px} #view-tabs button {width:48px} }
+@media (max-width:350px) { .exam-filters {grid-template-columns:minmax(0,1fr)} }
+@media print {#exam-entry,#exam-back,#exam-retry {display:none!important}}

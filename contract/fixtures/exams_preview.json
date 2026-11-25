@@ -1,0 +1,22 @@
+{
+  "demo": true,
+  "currentId": "demo-autumn",
+  "semesters": [
+    {
+      "id": "demo-autumn",
+      "label": "2026–2027 · 第1学期",
+      "tables": {
+        "final": "<table><thead><tr><th>课程序号</th><th>课程名称</th><th>考试类别</th><th>考试日期</th><th>考试安排</th><th>考试地点</th><th>考场座位号</th><th>考试情况</th><th>其它说明</th></tr></thead><tbody><tr><td>DEMO-1</td><td>工程制图</td><td>期末考试</td><td>2026-12-28</td><td>08:30~10:10</td><td>示例楼 A201</td><td></td><td></td><td></td></tr><tr><td>DEMO-2</td><td>材料力学</td><td>期末考试</td><td>时间未安排</td><td>时间未安排</td><td></td><td></td><td></td><td></td></tr><tr><td>DEMO-3</td><td>实验基础</td><td>期末考试</td><td>2026-11-20</td><td>14:30~16:10</td><td>示例楼 B104</td><td></td><td></td><td></td></tr></tbody></table>",
+        "retake": "<table><thead><tr><th>课程序号</th><th>课程名称</th><th>考试类别</th><th>考试日期</th><th>考试安排</th><th>考试地点</th><th>考场座位号</th><th>考试情况</th><th>其它说明</th></tr></thead><tbody><tr><td>DEMO-1</td><td>大学物理</td><td>重修考试</td><td>2026-12-29</td><td>14:30~16:10</td><td>示例楼 B202</td><td></td><td></td><td></td></tr></tbody></table>"
+      }
+    },
+    {
+      "id": "demo-spring",
+      "label": "2025–2026 · 第2学期",
+      "tables": {
+        "final": "<table><thead><tr><th>课程序号</th><th>课程名称</th><th>考试类别</th><th>考试日期</th><th>考试安排</th><th>考试地点</th><th>考场座位号</th><th>考试情况</th><th>其它说明</th></tr></thead><tbody><tr><td>DEMO-1</td><td>高等数学</td><td>期末考试</td><td>2026-06-29</td><td>10:20~12:00</td><td>示例楼 C103</td><td></td><td></td><td></td></tr></tbody></table>",
+        "retake": "<table><thead><tr><th>课程序号</th><th>课程名称</th><th>考试类别</th><th>考试日期</th><th>考试安排</th><th>考试地点</th><th>考场座位号</th><th>考试情况</th><th>其它说明</th></tr></thead><tbody></tbody></table>"
+      }
+    }
+  ]
+}

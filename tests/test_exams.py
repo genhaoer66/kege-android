@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import unittest
 
@@ -21,6 +22,20 @@ class ExamTableTest(unittest.TestCase):
              "room": "示例教室丙", "status": "scheduled", "source_status": "正常"},
         ])
         self.assertEqual(parse_exam_table(FIXTURE)[0]["status"], "scheduled")
+
+    def test_preview_fixture_matrix_parses_in_python(self):
+        path = Path(__file__).resolve().parents[1] / "contract/fixtures/exams_preview.json"
+        fixture = json.loads(path.read_text(encoding="utf-8"))
+        self.assertTrue(fixture["demo"])
+        limits = {"demo-autumn": {"final": 3, "retake": 1}, "demo-spring": {"final": 1, "retake": 0}}
+        self.assertEqual(set(limits), {item["id"] for item in fixture["semesters"]})
+        for term in fixture["semesters"]:
+            self.assertEqual(set(term["tables"]), {"final", "retake"})
+            for batch, label in (("final", "期末考试"), ("retake", "重修考试")):
+                with self.subTest(term=term["id"], batch=batch):
+                    rows = parse_exam_table(term["tables"][batch])
+                    self.assertEqual(len(rows), limits[term["id"]][batch])
+                    self.assertTrue(all(row["kind"] == label for row in rows))
 
     def test_unrecognized_or_inconsistent_is_not_empty_success(self):
         for html in ("<html><input type='password'></html>", FIXTURE + FIXTURE,

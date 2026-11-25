@@ -17,6 +17,8 @@ STATIC_TYPES = {
     "/data/calendar_export.js": "application/javascript",
     "/data/periods.json": "application/json",
     "/data/timetable.js": "application/javascript",
+    "/data/exams.js": "application/javascript",
+    "/native/parse_exams.js": "application/javascript",
     "/native/local_bridge_client.js": "application/javascript",
 }
 MAX_BODY = 16 * 1024

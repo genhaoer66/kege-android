@@ -25,6 +25,9 @@ class NetworkBuilderTests(unittest.TestCase):
         self.assertIn('src="/data/calendar_export.js"', html)
         self.assertIn("data/periods.json", PREVIEW_ASSETS)
         self.assertIn("data/timetable.js", PREVIEW_ASSETS)
+        self.assertIn("data/exams.js", PREVIEW_ASSETS)
+        self.assertIn("native/parse_exams.js", PREVIEW_ASSETS)
+        self.assertNotIn("data/exams_preview.json", PREVIEW_ASSETS)
         self.assertIn('src="/data/periods.js"', html)
         self.assertIn('src="/data/timetable.js"', html)
 
