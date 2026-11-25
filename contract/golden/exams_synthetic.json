@@ -1,0 +1,35 @@
+{
+  "as_of": "2031-04-08T02:05:00+00:00",
+  "exams": [
+    {
+      "name": "示例课程甲 & 实验",
+      "kind": "期末考试",
+      "date": "2031-04-08",
+      "start": "08:20",
+      "end": "10:05",
+      "room": "示例教室甲",
+      "status": "finished",
+      "source_status": "正常"
+    },
+    {
+      "name": "示例课程乙",
+      "kind": "期末考试",
+      "date": null,
+      "start": null,
+      "end": null,
+      "room": null,
+      "status": "pending",
+      "source_status": "正常"
+    },
+    {
+      "name": "示例课程丙",
+      "kind": "期末考试",
+      "date": "2031-04-09",
+      "start": "16:10",
+      "end": "17:45",
+      "room": "示例教室丙",
+      "status": "scheduled",
+      "source_status": "正常"
+    }
+  ]
+}

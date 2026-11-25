@@ -4,7 +4,7 @@
 
 ## 1. 路径范围评审（T-10/T-24）
 
-状态只取“已实现”“拟定”“不做”。“拟定”表示计划书范围内但等待脱敏学校样本；运行时不能用空数组伪装成功，统一返回 `501 {code: "not_implemented", error: string}`。
+状态只取“已实现”“拟定”“不做”。“拟定”表示计划书范围内但没有接入运行时；运行时不能用空数组伪装成功，统一返回 `501 {code: "not_implemented", error: string}`。
 
 | 路径 | 状态 | 依据与当前运行时行为 |
 |---|---|---|
@@ -13,7 +13,7 @@
 | `POST /api/logout` | 已实现 | NativeApi 清理本机凭据、Cookie、按学期课表缓存和设置后才返回成功；纯离线样例不提供账户会话。 |
 | `GET /api/semesters` | 已实现 | 只列本机已经同步并按 `semesterId` 分存的快照；没有本地数据时返回空列表，不请求学校学期接口。 |
 | `GET /api/timetable` | 已实现 | 离线预览返回固定样例；网络桥按注入的当前学期 ID 获取并保存快照。带 `semesterId` 且 `cached=1`，或指定非当前 ID 时，只读该学期本机缓存。前端切换学期时使用此缓存路径。 |
-| `GET /api/exams` | 拟定 | 计划书 D1；等待用户提供脱敏考试页样本，当前返回 `not_implemented`。 |
+| `GET /api/exams` | 拟定 | 计划书 D1；已建立本机 HTML 表的 Python 离线基准，尚未确认按学期查询及接入客户端，当前返回 `not_implemented`。 |
 | `GET /api/grades` | 拟定 | 计划书 D2；等待脱敏成绩页样本，当前返回 `not_implemented`。 |
 | `GET /api/profile` | 拟定 | 计划书 D4 个人信息；等待脱敏页面样本，当前返回 `not_implemented`。 |
 | `GET /api/plan` | 拟定 | 计划书 D4 培养方案；等待脱敏页面样本，当前返回 `not_implemented`。 |

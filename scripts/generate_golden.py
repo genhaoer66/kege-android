@@ -1,5 +1,6 @@
-"""Produce the offline sample from the Python parser and its public field allowlist."""
+"""Produce the offline samples from the Python parsers."""
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
@@ -7,6 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from core_py.course import parse_course_table
+from core_py.exams import parse_exam_table
 
 
 def snapshot(source):
@@ -34,9 +36,14 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     fixtures = ROOT / "contract/fixtures"
-    for source in sorted(fixtures.glob("*.js")):
+    cases = [(source, preview() if source.stem == "preview" else snapshot(source))
+             for source in sorted(fixtures.glob("*.js"))]
+    exam_fixture = fixtures / "exams_synthetic.html"
+    exam_as_of = datetime(2031, 4, 8, 2, 5, tzinfo=timezone.utc)
+    cases.append((exam_fixture, {"as_of": exam_as_of.isoformat(),
+                                 "exams": parse_exam_table(exam_fixture.read_text(encoding="utf-8"), as_of=exam_as_of)}))
+    for source, value in cases:
         target = ROOT / "contract/golden" / (source.stem + ".json")
-        value = preview() if source.stem == "preview" else snapshot(source)
         text = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
         if args.check:
             if not target.is_file() or target.read_text(encoding="utf-8") != text:
