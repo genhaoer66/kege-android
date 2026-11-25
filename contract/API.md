@@ -13,7 +13,7 @@
 | `POST /api/logout` | 已实现 | NativeApi 清理本机凭据、Cookie、按学期课表缓存和设置后才返回成功；纯离线样例不提供账户会话。 |
 | `GET /api/semesters` | 已实现 | 只列本机已经同步并按 `semesterId` 分存的快照；没有本地数据时返回空列表，不请求学校学期接口。 |
 | `GET /api/timetable` | 已实现 | 离线预览返回固定样例；网络桥按注入的当前学期 ID 获取并保存快照。带 `semesterId` 且 `cached=1`，或指定非当前 ID 时，只读该学期本机缓存。前端切换学期时使用此缓存路径。 |
-| `GET /api/exams` | 拟定 | 计划书 D1；已建立本机 HTML 表的 Python 离线基准，尚未确认按学期查询及接入客户端，当前返回 `not_implemented`。 |
+| `GET /api/exams` | 拟定 | 计划书 D1；本机 HTML 表的 Python/JavaScript 离线对照已通过，尚未确认按学期查询及接入客户端，当前返回 `not_implemented`。 |
 | `GET /api/grades` | 拟定 | 计划书 D2；等待脱敏成绩页样本，当前返回 `not_implemented`。 |
 | `GET /api/profile` | 拟定 | 计划书 D4 个人信息；等待脱敏页面样本，当前返回 `not_implemented`。 |
 | `GET /api/plan` | 拟定 | 计划书 D4 培养方案；等待脱敏页面样本，当前返回 `not_implemented`。 |
@@ -102,7 +102,8 @@ POST 至少提供一个字段。`campus` 只能是 `south`（南校区）或 `no
 
 以下路径只在等待脱敏页面样本后扩展字段，当前不实现学校请求：
 
-- `/api/exams`、`/api/grades`：必填 `semesterId`，计划响应 `{semesterId,columns,rows}`。
+- `/api/exams`、`/api/grades`：必填 `semesterId`，计划响应 `{semesterId,columns,rows}`。`semesterId` 是计划中的应用层字段，不能据此推断教务请求是否支持切换学期或使用同名参数。
+- 考试离线解析仅接收已知内容框架的 HTML 文本，不处理登录或外层页面。两端以 `contract/golden/exams_synthetic.json` 对照：`pending` 为页面显示「时间未安排」，`scheduled` 有有效日期和时段，提供明确时点且考试结束时间已过才为 `finished`。`source_status` 保留页面状态文本（如「正常」），不是考试成绩或通过标记。不输出课程序号、座位和备注。
 - `/api/profile`、`/api/plan`：计划响应 `{sections:[{title,fields:[{label,value}]}]}`。
 - `/api/elect`、`/api/evaluate`、`/api/free_listen`、`/api/exemption`：可选 `semesterId`，只读表格响应 `{semesterId,columns,rows}`，绝不提供提交入口。
 - `/api/todo`：计划响应 `{items:[{id,title,course,dueAt}]}`，只读。
