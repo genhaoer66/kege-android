@@ -82,8 +82,27 @@ class ProbeStageFailure(ProbeError):
         super(ProbeStageFailure, self).__init__(self.stage)
 
 
+SAFETY_DIAGNOSTICS = {
+    "host": "\u76ee\u6807\u4e3b\u673a\u4e0d\u5728\u767d\u540d\u5355",
+    "get_target": "GET \u76ee\u6807\u4e0d\u5728\u53ea\u8bfb\u767d\u540d\u5355",
+    "method": "HTTP \u65b9\u6cd5\u4e0d\u5728\u53ea\u8bfb\u767d\u540d\u5355",
+    "form_encoding": "\u8bf7\u6c42\u8868\u5355\u683c\u5f0f\u4e0d\u7b26\u5408\u53ea\u8bfb\u7ea6\u675f",
+    "auth_form": "\u8ba4\u8bc1\u8868\u5355\u4e0d\u7b26\u5408\u5b89\u5168\u7ea6\u675f",
+    "course_form": "\u8bfe\u8868\u67e5\u8be2\u8868\u5355\u4e0d\u7b26\u5408\u53ea\u8bfb\u7ea6\u675f",
+    "semester_form": "\u5b66\u671f\u67e5\u8be2\u8868\u5355\u4e0d\u7b26\u5408\u53ea\u8bfb\u7ea6\u675f",
+    "post_target": "POST \u76ee\u6807\u4e0d\u5c5e\u4e8e\u5df2\u6279\u51c6\u7684\u53ea\u8bfb\u6d41\u7a0b",
+    "post_redirect": "\u62d2\u7edd\u8ddf\u968f\u4fdd\u7559 POST \u65b9\u6cd5\u7684\u91cd\u5b9a\u5411",
+    "generic": "\u8bf7\u6c42\u4e0d\u7b26\u5408\u63a2\u9488\u5b89\u5168\u7ea6\u675f",
+}
+
+
 class ProbeSafetyError(ProbeError):
     """A request is outside the explicit read-only allowlist."""
+
+    def __init__(self, reason="generic"):
+        self.reason = reason if reason in SAFETY_DIAGNOSTICS else "generic"
+        self.stage = None
+        super(ProbeSafetyError, self).__init__(self.reason)
 
 
 class ProbeConfig(object):
@@ -157,7 +176,7 @@ class ProbeAdapter(ThrottledAdapter):
                     self.stopped = True
                     raise ProbeThrottle("server throttle")
                 if (request.method or "").upper() == "POST" and response.status_code in (307, 308):
-                    raise ProbeSafetyError("POST redirect rejected")
+                    raise ProbeSafetyError("post_redirect")
                 return response
             finally:
                 self._last_probe_at = time.monotonic()
@@ -178,17 +197,19 @@ class ProbeAdapter(ThrottledAdapter):
         host = (urlsplit(request.url).hostname or "").lower()
         path = urlsplit(request.url).path
         if host not in self.allowed_hosts:
-            raise ProbeSafetyError("request host rejected")
+            raise ProbeSafetyError("host")
         method = (request.method or "").upper()
-        if method == "GET" and (host, path) in self._ALLOWED_GET_PATHS:
-            return
+        if method == "GET":
+            if (host, path) in self._ALLOWED_GET_PATHS:
+                return
+            raise ProbeSafetyError("get_target")
         if method != "POST":
-            raise ProbeSafetyError("read-only request rejected")
+            raise ProbeSafetyError("method")
 
         try:
             fields = self._form_fields(request)
         except (UnicodeDecodeError, ValueError):
-            raise ProbeSafetyError("form rejected") from None
+            raise ProbeSafetyError("form_encoding") from None
 
         if host == "authserver.snut.edu.cn" and path == "/authserver/login":
             required = {
@@ -203,6 +224,7 @@ class ProbeAdapter(ThrottledAdapter):
                     fields.get("_encoded") == "false" and
                     ("captcha" not in fields or fields["captcha"].strip())):
                 return
+            raise ProbeSafetyError("auth_form")
 
         if host == "jwgl.snut.edu.cn" and path == "/eams/courseTableForStd!courseTable.action":
             expected = {"ignoreHead", "setting.kind", "startWeek", "semester.id", "ids"}
@@ -210,6 +232,7 @@ class ProbeAdapter(ThrottledAdapter):
                     fields.get("setting.kind") == "std" and fields.get("startWeek") == "" and
                     fields.get("semester.id") and fields.get("ids", "").isdigit()):
                 return
+            raise ProbeSafetyError("course_form")
 
         if host == "jwgl.snut.edu.cn" and path == "/eams/dataQuery.action":
             if (set(fields) == {"tagId", "dataType", "empty"} and
@@ -217,8 +240,9 @@ class ProbeAdapter(ThrottledAdapter):
                     fields.get("dataType") == "semesterCalendar" and
                     fields.get("empty") == "true"):
                 return
+            raise ProbeSafetyError("semester_form")
 
-        raise ProbeSafetyError("read-only request rejected")
+        raise ProbeSafetyError("post_target")
 
     @staticmethod
     def _is_throttled(payload, response):
@@ -594,6 +618,9 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
                     )
             stage = "timetable"
             _read_full_timetable(client)
+    except ProbeSafetyError as exc:
+        exc.stage = stage
+        raise
     except ProbeError:
         raise
     except Exception as exc:
@@ -681,8 +708,10 @@ def main(argv=None):
     except ProbeCourseFailure:
         print("课表读取阶段未完成；服务端响应或本地解析失败，细节已隐藏")
         return 8
-    except ProbeSafetyError:
-        print("安全边界检查未通过；本轮已停止")
+    except ProbeSafetyError as exc:
+        phase = "\u8bfe\u8868\u8bfb\u53d6" if exc.stage == "timetable" else "\u8ba4\u8bc1"
+        detail = SAFETY_DIAGNOSTICS.get(exc.reason, SAFETY_DIAGNOSTICS["generic"])
+        print("{}\u9636\u6bb5\u5b89\u5168\u68c0\u67e5\u672a\u901a\u8fc7\uff1a{}\uff1b\u672c\u8f6e\u5df2\u505c\u6b62".format(phase, detail))
         return 9
     except ProbeStageFailure as exc:
         label = "课表读取" if exc.stage == "timetable" else "认证"

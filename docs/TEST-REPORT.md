@@ -99,3 +99,11 @@ python scripts/build_apk.py --clean
 - 用户报告一次本人运行：出现验证码图片提示后，输出通用失败、退出码 1；失败阶段未知，不能据此判断验证码错、登录成功或限流，也没有真实课表成功证据。Codex 未重跑探针或读取原始/私有样本。
 - CLI 现将认证、网络、课表/解析、安全边界及阶段内处理失败映射为固定无敏感类别提示；不打印异常正文或服务端响应。
 - 定向测试 20 项通过；`python scripts/check_offline.py` Python 62/62、Node 54/54 通过；源项目边界检查通过。全部为本地合成/mock 验证。
+
+
+## 2026-11-25：T-47 安全拦截原因细化
+
+- 用户报告其本人运行上版探针，在验证码步骤后出现安全边界拦截、退出码 9；未获得真实课表成功结果。Codex 未重跑或读取真实响应/验证码/私有目录；该输出本身不能判定登录状态，也不能证明后续是否已发出请求。
+- 探针现在仅输出固定的安全拒绝类别与粗阶段（认证/课表），不泄露目标 URL、表单字段值、服务端响应或异常正文；原请求 allowlist 和只读限制没有放宽。
+- `python -m unittest tests.test_real_probe -v`：24 项通过（合成数据）；`python scripts/check_offline.py`：Python 66 项、Node 54 项通过；`python scripts/check_source_untouched.py`：通过；`python -m py_compile scripts/real_probe.py tests/test_real_probe.py`、`git diff --check`：通过。
+- 仍待用户决定是否自行运行更新后的诊断版；没有真实系统验收或脱敏真实课表样本。

@@ -70,6 +70,83 @@ class RealProbeTest(unittest.TestCase):
         self.assertNotIn(username, output.getvalue())
         self.assertNotIn(password, output.getvalue())
 
+    def test_main_reports_safe_boundary_reason_without_route_or_exception_text(self):
+        output = io.StringIO()
+        with patch.dict(os.environ, {"SNUT_USER": "synthetic-user", "SNUT_PASS": "synthetic-pass"}), \
+                patch.object(real_probe, "run_probe",
+                             side_effect=real_probe.ProbeSafetyError("post_redirect")), \
+                redirect_stdout(output):
+            result = real_probe.main([])
+        self.assertEqual(result, 9)
+        self.assertIn(real_probe.SAFETY_DIAGNOSTICS["post_redirect"], output.getvalue())
+        self.assertNotIn("post_redirect", output.getvalue())
+        self.assertNotIn("synthetic-pass", output.getvalue())
+
+    def test_main_reports_timetable_stage_for_boundary_failure(self):
+        error = real_probe.ProbeSafetyError("course_form")
+        error.stage = "timetable"
+        output = io.StringIO()
+        with patch.dict(os.environ, {"SNUT_USER": "synthetic-user", "SNUT_PASS": "synthetic-pass"}), \
+                patch.object(real_probe, "run_probe", side_effect=error), \
+                redirect_stdout(output):
+            result = real_probe.main([])
+        self.assertEqual(result, 9)
+        self.assertIn("\u8bfe\u8868\u8bfb\u53d6\u9636\u6bb5", output.getvalue())
+        self.assertIn(real_probe.SAFETY_DIAGNOSTICS["course_form"], output.getvalue())
+
+
+    def test_run_probe_attaches_only_safe_stage_to_boundary_failure(self):
+        class FakeSession:
+            def close(self):
+                pass
+
+        class FakeClient:
+            def __init__(self, fail_in_login):
+                self.session = FakeSession()
+                self._has_captcha = False
+                self.fail_in_login = fail_in_login
+
+            def prepare(self):
+                if self.fail_in_login:
+                    raise real_probe.ProbeSafetyError("auth_form")
+
+            def submit(self):
+                pass
+
+        for expected_stage in ("login", "timetable"):
+            with self.subTest(stage=expected_stage), tempfile.TemporaryDirectory() as temp:
+                client = FakeClient(expected_stage == "login")
+                patch_read = patch.object(
+                    real_probe, "_read_full_timetable",
+                    side_effect=real_probe.ProbeSafetyError("course_form"),
+                ) if expected_stage == "timetable" else patch.object(
+                    real_probe, "_read_full_timetable", return_value=None,
+                )
+                with patch.object(real_probe, "_build_client", return_value=client), patch_read:
+                    with self.assertRaises(real_probe.ProbeSafetyError) as caught:
+                        real_probe.run_probe(
+                            "synthetic-user", "synthetic-pass",
+                            raw_dir=Path(temp) / "raw",
+                            fixture_path=Path(temp) / "fixture.js",
+                            golden_path=Path(temp) / "golden.json",
+                        )
+                self.assertEqual(caught.exception.stage, expected_stage)
+
+
+    def test_unallowlisted_get_is_classified_before_network_send(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0)
+            request = requests.Request(
+                "GET", "https://jwgl.snut.edu.cn/eams/unlisted.action"
+            ).prepare()
+            with patch("requests.adapters.HTTPAdapter.send") as send:
+                with self.assertRaises(real_probe.ProbeSafetyError) as caught:
+                    adapter.send(request)
+                send.assert_not_called()
+            self.assertEqual(caught.exception.reason, "get_target")
+            self.assertEqual(adapter.request_count, 0)
+
+
     def test_adapter_enforces_three_second_gap(self):
         with tempfile.TemporaryDirectory() as temp:
             adapter = real_probe.ProbeAdapter(temp, min_interval=3, max_requests=8)
@@ -189,9 +266,10 @@ class RealProbeTest(unittest.TestCase):
             response.status_code = 307
             response.headers["Location"] = request.url
             with patch("requests.adapters.HTTPAdapter.send", return_value=response) as send:
-                with self.assertRaises(real_probe.ProbeSafetyError):
+                with self.assertRaises(real_probe.ProbeSafetyError) as caught:
                     adapter.send(request)
                 send.assert_called_once()
+            self.assertEqual(caught.exception.reason, "post_redirect")
 
     def test_adapter_does_not_save_responses_that_echo_a_credential(self):
         with tempfile.TemporaryDirectory() as temp:
