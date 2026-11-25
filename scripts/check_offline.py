@@ -8,6 +8,21 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _check_saved_real_sample():
+    """对已存在的脱敏真实样本做离线对照，绝不触发网络探针。"""
+    fixture = ROOT / "contract" / "fixtures" / "real_sanitized.js"
+    if not fixture.is_file():
+        print("跳过真实课表 Python/JS 对照：尚无脱敏样本", flush=True)
+        return
+
+    # 延迟导入，保证没有真实样本时普通离线检查仍保持最小依赖。
+    from scripts.real_probe import compare_sanitized_sample
+
+    result = compare_sanitized_sample(fixture, emit=True)
+    if result is not True:
+        raise SystemExit("真实脱敏样本 Python/JS 对照失败")
+
+
 def main():
     environment = dict(os.environ, PYTHON=sys.executable)
     commands = (
@@ -22,9 +37,9 @@ def main():
     for command in commands:
         print("+ " + subprocess.list2cmdline(command), flush=True)
         subprocess.run(command, cwd=str(ROOT), env=environment, check=True)
+        if command[:3] == [sys.executable, "scripts/generate_golden.py", "--check"]:
+            _check_saved_real_sample()
 
 
 if __name__ == "__main__":
     main()
-
-

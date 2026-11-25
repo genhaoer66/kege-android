@@ -1,0 +1,259 @@
+"""只用合成数据验证可选真实课表探针的安全边界。"""
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
+
+import requests
+
+from scripts import check_offline, real_probe
+
+
+class RealProbeTest(unittest.TestCase):
+    def prepared_request(self, path="/courseTableForStd.action", method="GET", data=None):
+        url = "https://jwgl.snut.edu.cn/eams" + path
+        return requests.Request(method, url, data=data).prepare()
+
+    @staticmethod
+    def response(request, body=b"fixture response"):
+        response = requests.Response()
+        response.status_code = 200
+        response.url = request.url
+        response.request = request
+        response._content = body
+        return response
+
+    def test_main_never_prints_environment_credentials_or_exception_text(self):
+        username = "unit-test-user-secret"
+        password = "unit-test-password-secret"
+        output = io.StringIO()
+        errors = io.StringIO()
+        with patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
+                patch.object(real_probe, "run_probe", side_effect=RuntimeError(password)), \
+                redirect_stdout(output), redirect_stderr(errors):
+            result = real_probe.main([])
+        self.assertEqual(result, 1)
+        self.assertIn("探针失败", output.getvalue())
+        self.assertNotIn(username, output.getvalue() + errors.getvalue())
+        self.assertNotIn(password, output.getvalue() + errors.getvalue())
+
+    def test_adapter_enforces_three_second_gap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=3, max_requests=8)
+            clock = [100.0]
+            sleeps = []
+            sends = []
+
+            def sleep(seconds):
+                sleeps.append(seconds)
+                clock[0] += seconds
+
+            def send(_adapter, request, **_kwargs):
+                sends.append(clock[0])
+                return self.response(request)
+
+            with patch.object(real_probe.time, "monotonic", side_effect=lambda: clock[0]), \
+                    patch.object(real_probe.time, "sleep", side_effect=sleep), \
+                    patch("requests.adapters.HTTPAdapter.send", new=send):
+                adapter.send(self.prepared_request())
+                adapter.send(self.prepared_request())
+
+            self.assertEqual(sleeps, [3.0])
+            self.assertEqual(sends, [100.0, 103.0])
+            self.assertEqual(adapter.request_count, 2)
+            self.assertTrue((Path(temp) / "course_page.html").is_file())
+            self.assertTrue((Path(temp) / "course_page-02.html").is_file())
+
+    def test_adapter_stops_immediately_on_throttle_and_does_not_retry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0, max_requests=8)
+            calls = []
+
+            def send(_adapter, request, **_kwargs):
+                calls.append(request.url)
+                return self.response(request, "请不要过快点击".encode("utf-8"))
+
+            with patch("requests.adapters.HTTPAdapter.send", new=send):
+                with self.assertRaises(real_probe.ProbeThrottle):
+                    adapter.send(self.prepared_request())
+                with self.assertRaises(real_probe.ProbeThrottle):
+                    adapter.send(self.prepared_request())
+
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(adapter.request_count, 1)
+            self.assertTrue(adapter.stopped)
+
+    def test_adapter_enforces_total_request_cap_of_eight(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0, max_requests=99)
+            self.assertEqual(adapter.max_requests, 8)
+            adapter.request_count = 8
+            with patch("requests.adapters.HTTPAdapter.send") as send:
+                with self.assertRaises(real_probe.RequestLimitExceeded):
+                    adapter.send(self.prepared_request())
+                send.assert_not_called()
+
+    def test_adapter_rejects_non_read_post(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0)
+            request = self.prepared_request("/elect.action", "POST", {"elect": "yes"})
+            with patch("requests.adapters.HTTPAdapter.send") as send:
+                with self.assertRaises(real_probe.ProbeSafetyError):
+                    adapter.send(request)
+                send.assert_not_called()
+            self.assertEqual(adapter.request_count, 0)
+
+    def test_course_post_requires_full_term_form_without_project_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0)
+            form = {
+                "ignoreHead": "1", "setting.kind": "std", "startWeek": "",
+                "semester.id": "321", "ids": "12345",
+            }
+            adapter._assert_read_only(self.prepared_request(
+                "/courseTableForStd!courseTable.action", "POST", form
+            ))
+            for bad_form in (
+                dict(form, startWeek="1"),
+                dict(form, **{"project.id": "999"}),
+            ):
+                with self.subTest(form=bad_form), self.assertRaises(real_probe.ProbeSafetyError):
+                    adapter._assert_read_only(self.prepared_request(
+                        "/courseTableForStd!courseTable.action", "POST", bad_form
+                    ))
+
+    def test_adapter_does_not_follow_post_preserving_redirects(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0)
+            request = requests.Request(
+                "POST", "https://authserver.snut.edu.cn/authserver/login",
+                data={"username": "mock-user", "password": "mock-pass", "_eventId": "submit",
+                      "cllt": "userNameLogin", "dllt": "generalLogin", "lt": "mock-lt",
+                      "execution": "mock-execution", "_encoded": "false"},
+            ).prepare()
+            response = self.response(request)
+            response.status_code = 307
+            response.headers["Location"] = request.url
+            with patch("requests.adapters.HTTPAdapter.send", return_value=response) as send:
+                with self.assertRaises(real_probe.ProbeSafetyError):
+                    adapter.send(request)
+                send.assert_called_once()
+
+    def test_adapter_does_not_save_responses_that_echo_a_credential(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, secret_values=("fixture-secret",), min_interval=0)
+            request = self.prepared_request()
+            with patch("requests.adapters.HTTPAdapter.send", new=lambda _adapter, req, **_kwargs:
+                       self.response(req, b"fixture-secret echoed by the server")):
+                adapter.send(request)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_captcha_stops_before_login_post(self):
+        class FakeClient:
+            def __init__(self):
+                self._has_captcha = False
+                self.submit_calls = 0
+                self.closed = False
+                self.session = self
+
+            def prepare(self):
+                self._has_captcha = True
+
+            def submit(self):
+                self.submit_calls += 1
+
+            def close(self):
+                self.closed = True
+
+        client = FakeClient()
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.dict(os.environ, {"SNUT_USER": "mock-user", "SNUT_PASS": "mock-pass"}), \
+                patch.object(real_probe, "DEFAULT_RAW_DIR", Path(temp)), \
+                patch.object(real_probe, "_build_client", return_value=client), \
+                redirect_stdout(output):
+            result = real_probe.main([])
+        self.assertEqual(result, 3)
+        self.assertEqual(output.getvalue().strip(), "需要验证码")
+        self.assertEqual(client.submit_calls, 0)
+        self.assertTrue(client.closed)
+
+    def test_sanitizer_keeps_timetable_structure_and_removes_identity_fields(self):
+        source = '''var unitCount = 3;
+var teachers = [{id:42,name:"真实教师姓名"}];
+var studentName: "真实学生姓名", studentId: 123456;
+var activity = new TaskActivity(actTeacherId.join(','), actTeacherName.join(','),
+ "private-course-id", "保留课程名"+periodInfo+"(A)", "", "教学楼 A101", "01010");
+index = 1*unitCount+2;
+bg.form.addInput(form,"ids","123456");
+'''
+        sanitized = real_probe.sanitize_timetable_source(source)
+        self.assertNotIn("真实教师姓名", sanitized)
+        self.assertNotIn("真实学生姓名", sanitized)
+        self.assertNotIn("123456", sanitized)
+        self.assertNotIn("private-course-id", sanitized)
+        self.assertIn("保留课程名", sanitized)
+        self.assertIn("教学楼 A101", sanitized)
+        parsed = real_probe.snapshot_text_from_string(sanitized)
+        self.assertEqual(parsed["unit_count"], 3)
+        self.assertEqual(parsed["courses"][0]["name"], "保留课程名")
+        self.assertEqual(parsed["courses"][0]["room"], "教学楼 A101")
+        self.assertEqual(parsed["courses"][0]["units"], [2])
+        self.assertEqual(parsed["courses"][0]["weeks"], [1, 3])
+
+    def test_sanitized_sample_matches_python_and_js_on_local_data(self):
+        raw = '''var unitCount = 3;
+var teachers = [{id:42,name:"Mock teacher"}];
+var activity = new TaskActivity(actTeacherId.join(','), actTeacherName.join(','),
+ "mock-course-id", "Mock course"+periodInfo+"(A)", "", "Mock room", "01010");
+index = 1*unitCount+2;
+var sessionToken = "mock-secret";
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            raw_dir = root / "raw"
+            raw_dir.mkdir()
+            (raw_dir / "timetable.js").write_text(raw, encoding="utf-8")
+            fixture = root / "real_sanitized.js"
+            golden = root / "real_sanitized.json"
+            real_probe.sanitize_saved_response(
+                raw_dir, fixture, golden, secret_values=("mock-secret",)
+            )
+            self.assertTrue(golden.is_file())
+            self.assertTrue(real_probe.compare_sanitized_sample(fixture, emit=False))
+            self.assertNotIn("Mock teacher", fixture.read_text(encoding="utf-8"))
+            fixture_text = fixture.read_text(encoding="utf-8")
+            self.assertNotIn("mock-course-id", fixture_text)
+            self.assertNotIn("mock-secret", fixture_text)
+
+    def test_comparison_reports_field_path_without_values(self):
+        fixture = real_probe.ROOT / "contract" / "fixtures" / "preview.js"
+        python_value = real_probe.snapshot_text(fixture.read_text(encoding="utf-8"))
+        js_value = json.loads(json.dumps(python_value))
+        js_value["courses"][0]["weeks"][0] = 999
+        output = io.StringIO()
+        with patch.object(real_probe, "_node_snapshot", return_value=js_value), \
+                redirect_stdout(output):
+            result = real_probe.compare_sanitized_sample(fixture, emit=True)
+        self.assertFalse(result)
+        self.assertIn("courses[0].weeks[0]", output.getvalue())
+        self.assertNotIn("999", output.getvalue())
+
+    def test_offline_check_skips_when_real_sample_is_missing(self):
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.object(check_offline, "ROOT", Path(temp)), redirect_stdout(output):
+            check_offline._check_saved_real_sample()
+        self.assertTrue(output.getvalue().strip())
+
+    def test_private_real_sample_directory_is_git_ignored(self):
+        ignore = (real_probe.ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("/samples/private/", ignore.splitlines())
+
+
+if __name__ == "__main__":
+    unittest.main()

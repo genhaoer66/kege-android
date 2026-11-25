@@ -477,3 +477,33 @@ Baseline matches: hangyuantong 2c3b7b1
 - 当前 Python 全量检查仍受本机缺少 `bs4` 阻塞；应在具备既有依赖的环境重跑，不在本批次联网安装。
 - T-45 仍需用户逐行确认作息表；unit 11 及提醒/导出等依赖时刻的功能不以本批次完成代替确认。
 - T-U1 仍需用户提供脱敏学校页面和参数样本；本批次没有实现任何学校扩展接口。T-02 实体机、正式签名和发布验收未做。
+
+## 2026-11-25：T-47 真实课表只读探针（脚本与 mock）
+
+- 新增 `scripts/real_probe.py`：真实请求仅由显式 CLI 入口、从 `SNUT_USER` / `SNUT_PASS` 读取凭据；使用 core_py 登录和课表读取逻辑，限制 GET/限定只读 POST、间隔至少 3 秒、全程最多 8 次发送，关闭重试；限流立即中止，验证码输出固定提示，不做 OCR 或重试。
+- 响应正文写入已由 `.gitignore` 忽略的 `samples/private/real/`；拒绝保存回显凭据的响应。脱敏命令生成 `contract/fixtures/real_sanitized.js` 与 Python golden，保留课程名及排课结构，替换教师/身份/内部标识；加入同样本 Python/Node 逐字段对照及离线缺样本跳过提示。
+- 真实探针、真实学校系统、真实凭据与真实课表均未运行或读取；仓库当前无真实脱敏样本，未生成上述 real_sanitized 产物。
+
+### 验证
+
+- `python -m py_compile scripts/real_probe.py scripts/check_offline.py tests/test_real_probe.py`：通过。
+- `python -m unittest discover -s tests -p test_real_probe.py -v`：14 项通过；仅合成数据及 Node 本地解析。
+- `node --check web/native/parse_timetable.js`：通过；`scripts/generate_golden.py --check` 与 `scripts/check_periods.py`：通过，离线入口提示缺少脱敏真实样本并跳过。
+- `python scripts/check_offline.py`：失败；38 项测试中 2 项因当前 Python 环境缺少 `bs4` 导入失败（`test_auth_mock` 与登录页解析测试），其余 36 项通过。未联网安装依赖。
+- 未执行 Git commit/push；用户已有未跟踪文件 `tasks/T-47.md` 保持不变。
+
+
+### 提交前复测（2026-11-25）
+
+- 按当前环境重新执行 `python scripts/check_offline.py`：退出码 0；Python `Ran 41 tests ... OK`，Node `50 pass / 0 fail`。本次 Python 依赖已可用；这不抹去上文记录的早先缺少 `bs4` 时失败。
+- `python scripts/check_source_untouched.py`：退出码 0；My class `1e6f890`、hangyuantong `2c3b7b1` 基线匹配。
+- 当前没有脱敏真实样本，因此只跳过本地真实样本对照；未访问学校系统、未读取凭据。
+
+## 待用户处理
+
+- T-47：手动验证码实现完成并复核后，由用户本人按本机 PowerShell 步骤运行探针；不得把账号、密码、验证码或原始样本发给 Codex。
+- T-45：逐行核对作息时间转录并书面确认；确认前不实现依赖具体时刻的日历导出、提醒和小组件。
+- T-02：如继续实体机安装，由用户在设备端明确接受 Android 安装提示后再进行。
+- T-U1：用户提供脱敏教务页面与对应参数样本；此前不猜接口。
+- F1：用户确认 `docs/CHAOXING.md` 中的登录流程后再实现只读查询。
+- T-93：用户自行保管发布签名密钥，并组织两位同学真机验收；密钥不交给 Codex。

@@ -1,0 +1,608 @@
+# -*- coding: utf-8 -*-
+"""Read-only real timetable probe; offline checks never invoke this network flow.
+
+Uses the existing core_py login/session/course code. Network requests are tightly
+bounded, responses are stored privately, and public fixtures are sanitized.
+"""
+import argparse
+import base64
+import contextlib
+import html
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import parse_qs, quote_plus, urlsplit
+
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core_py.auth_http import ThrottledAdapter  # noqa: E402
+from core_py.course import CourseError, load_course_table, parse_course_table  # noqa: E402
+from scripts.generate_golden import snapshot_text  # noqa: E402
+
+
+# Values match the existing project network build configuration.
+AUTH_BASE = "https://authserver.snut.edu.cn/authserver"
+EAMS_BASE = "http://jwgl.snut.edu.cn/eams"
+MIN_REQUEST_INTERVAL = 3.0
+MAX_REQUESTS = 8
+THROTTLE_PHRASE = "\u8bf7\u4e0d\u8981\u8fc7\u5feb\u70b9\u51fb"
+DEFAULT_RAW_DIR = ROOT / "samples" / "private" / "real"
+DEFAULT_FIXTURE = ROOT / "contract" / "fixtures" / "real_sanitized.js"
+DEFAULT_GOLDEN = ROOT / "contract" / "golden" / "real_sanitized.json"
+
+
+class ProbeError(Exception):
+    """Probe safety or local processing failure."""
+
+
+class ProbeThrottle(ProbeError):
+    """The server reported throttling; stop the whole run immediately."""
+
+
+class RequestLimitExceeded(ProbeError):
+    """The request cap was reached."""
+
+
+class ProbeCaptchaRequired(ProbeError):
+    """A human CAPTCHA is required."""
+
+
+class ProbeAuthFailure(ProbeError):
+    """Authentication failed without exposing response details."""
+
+
+class ProbeSafetyError(ProbeError):
+    """A request is outside the explicit read-only allowlist."""
+
+
+class ProbeConfig(object):
+    """In-memory core_py configuration; cookie persistence is not used."""
+
+    def __init__(self, username, password, raw_dir):
+        self.auth_base = AUTH_BASE
+        self.eams_base = EAMS_BASE
+        self.sso_service_url = EAMS_BASE + "/ssoLogin.action"
+        self.username = username
+        self.password = password
+        self.http_timeout = 60
+        self.request_interval = MIN_REQUEST_INTERVAL
+        self.debug_save_raw = False
+        self.log_dir = Path(raw_dir)
+        self.session_dir = Path(raw_dir)
+
+    def ensure_dirs(self):
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+
+
+class ProbeAdapter(ThrottledAdapter):
+    """Enforce read-only routes, global spacing, request cap, and raw response storage."""
+
+    _ALLOWED_GET_PATHS = {
+        ("authserver.snut.edu.cn", "/authserver/login"),
+        ("jwgl.snut.edu.cn", "/eams/ssoLogin.action"),
+        ("jwgl.snut.edu.cn", "/eams/courseTableForStd.action"),
+    }
+
+    def __init__(self, raw_dir, secret_values=(), min_interval=MIN_REQUEST_INTERVAL,
+                 max_requests=MAX_REQUESTS, allowed_hosts=None):
+        self.raw_dir = Path(raw_dir)
+        self.raw_dir.mkdir(parents=True, exist_ok=True)
+        self.secret_values = tuple(value for value in secret_values if value)
+        self.max_requests = min(MAX_REQUESTS, max(1, int(max_requests)))
+        if allowed_hosts is None:
+            allowed_hosts = ("authserver.snut.edu.cn", "jwgl.snut.edu.cn")
+        self.allowed_hosts = {host.lower() for host in allowed_hosts}
+        self.request_count = 0
+        self.stopped = False
+        self.probe_interval = max(MIN_REQUEST_INTERVAL, float(min_interval))
+        self._last_probe_at = None
+        self._probe_lock = threading.Lock()
+        # Use monotonic global pacing and disable transport retries.
+        super(ProbeAdapter, self).__init__(min_interval=0, max_retries=0)
+
+    def send(self, request, **kwargs):
+        self._assert_read_only(request)
+        with self._probe_lock:
+            if self.stopped:
+                raise ProbeThrottle("probe stopped")
+            if self.request_count >= self.max_requests:
+                raise RequestLimitExceeded("request limit")
+
+            if self._last_probe_at is not None:
+                elapsed = time.monotonic() - self._last_probe_at
+                remaining = self.probe_interval - elapsed
+                if remaining > 0:
+                    time.sleep(remaining)
+
+            # Redirect hops re-enter send and count as separate network requests.
+            self.request_count += 1
+            request_number = self.request_count
+            try:
+                response = super(ProbeAdapter, self).send(request, **kwargs)
+                payload = response.content
+                self._save_response(request, payload, request_number)
+                if self._is_throttled(payload, response):
+                    self.stopped = True
+                    raise ProbeThrottle("server throttle")
+                if (request.method or "").upper() == "POST" and response.status_code in (307, 308):
+                    raise ProbeSafetyError("POST redirect rejected")
+                return response
+            finally:
+                self._last_probe_at = time.monotonic()
+
+    @staticmethod
+    def _form_fields(request):
+        body = request.body or ""
+        if isinstance(body, bytes):
+            body = body.decode("ascii", errors="strict")
+        return {
+            key: values[0]
+            for key, values in parse_qs(
+                body, keep_blank_values=True, strict_parsing=True
+            ).items()
+        }
+
+    def _assert_read_only(self, request):
+        host = (urlsplit(request.url).hostname or "").lower()
+        path = urlsplit(request.url).path
+        if host not in self.allowed_hosts:
+            raise ProbeSafetyError("request host rejected")
+        method = (request.method or "").upper()
+        if method == "GET" and (host, path) in self._ALLOWED_GET_PATHS:
+            return
+        if method != "POST":
+            raise ProbeSafetyError("read-only request rejected")
+
+        try:
+            fields = self._form_fields(request)
+        except (UnicodeDecodeError, ValueError):
+            raise ProbeSafetyError("form rejected") from None
+
+        if host == "authserver.snut.edu.cn" and path == "/authserver/login":
+            required = {
+                "username", "password", "_eventId", "cllt", "dllt", "lt",
+                "execution", "_encoded",
+            }
+            if (set(fields) == required and fields.get("username") and
+                    fields.get("password") and fields.get("_eventId") == "submit" and
+                    fields.get("cllt") == "userNameLogin" and
+                    fields.get("dllt") == "generalLogin" and
+                    fields.get("_encoded") == "false"):
+                return
+
+        if host == "jwgl.snut.edu.cn" and path == "/eams/courseTableForStd!courseTable.action":
+            expected = {"ignoreHead", "setting.kind", "startWeek", "semester.id", "ids"}
+            if (set(fields) == expected and fields.get("ignoreHead") == "1" and
+                    fields.get("setting.kind") == "std" and fields.get("startWeek") == "" and
+                    fields.get("semester.id") and fields.get("ids", "").isdigit()):
+                return
+
+        if host == "jwgl.snut.edu.cn" and path == "/eams/dataQuery.action":
+            if (set(fields) == {"tagId", "dataType", "empty"} and
+                    re.fullmatch(r"semesterBar\d+Semester", fields.get("tagId", "")) and
+                    fields.get("dataType") == "semesterCalendar" and
+                    fields.get("empty") == "true"):
+                return
+
+        raise ProbeSafetyError("read-only request rejected")
+
+    @staticmethod
+    def _is_throttled(payload, response):
+        if response.status_code in (408, 420, 429):
+            return True
+        if THROTTLE_PHRASE in payload.decode("utf-8", errors="ignore"):
+            return True
+        try:
+            return THROTTLE_PHRASE in response.text
+        except (UnicodeError, requests.RequestException):
+            return False
+
+    def _save_response(self, request, payload, number):
+        if any(marker in payload for marker in self._credential_markers()):
+            return
+        name, extension = self._response_kind(request.url)
+        target = self.raw_dir / (name + extension)
+        if target.exists():
+            stem = "{}-{:02d}".format(name, number)
+            target = self.raw_dir / (stem + extension)
+            collision = 2
+            while target.exists():
+                target = self.raw_dir / ("{}-{}{}".format(stem, collision, extension))
+                collision += 1
+        target.write_bytes(payload)
+
+    def _credential_markers(self):
+        markers = set()
+        for secret in self.secret_values:
+            variants = {
+                secret,
+                requests.utils.quote(secret, safe=""),
+                quote_plus(secret),
+                requests.utils.requote_uri(secret),
+                html.escape(secret, quote=True),
+                base64.b64encode(secret.encode("utf-8")).decode("ascii"),
+            }
+            for variant in variants:
+                for encoding in ("utf-8", "utf-16le", "utf-16be"):
+                    markers.add(variant.encode(encoding))
+        return markers
+
+    @staticmethod
+    def _response_kind(url):
+        path = urlsplit(url).path
+        if path.endswith("/courseTableForStd!courseTable.action"):
+            return "timetable", ".js"
+        if path.endswith("/courseTableForStd.action"):
+            return "course_page", ".html"
+        if path.endswith("/dataQuery.action"):
+            return "semester", ".js"
+        if path.endswith("/login"):
+            return "login", ".html"
+        return "response", ".bin"
+
+
+@contextlib.contextmanager
+def _quiet_logging():
+    previous = logging.root.manager.disable
+    logging.disable(logging.CRITICAL + 1)
+    try:
+        yield
+    finally:
+        logging.disable(previous)
+
+
+def _build_client(username, password, raw_dir):
+    # Import authentication dependencies only when the probe is explicitly started.
+    from core_py.auth import LoginClient
+
+    config = ProbeConfig(username, password, raw_dir)
+    client = LoginClient(config)
+    adapter = ProbeAdapter(
+        raw_dir,
+        secret_values=(username, password),
+        allowed_hosts=("authserver.snut.edu.cn", "jwgl.snut.edu.cn"),
+    )
+    client.session.mount("http://", adapter)
+    client.session.mount("https://", adapter)
+    client.session.trust_env = False
+    client._probe_adapter = adapter
+    return client
+
+
+def _read_full_timetable(client):
+    # Existing core function uses startWeek="" and omits project.id.
+    return load_course_table(client)
+
+
+def _find_latest_timetable(raw_dir):
+    candidates = list(Path(raw_dir).glob("timetable*.js"))
+    if not candidates:
+        raise ProbeError("no saved timetable response")
+    return max(candidates, key=lambda path: path.stat().st_mtime_ns)
+
+
+_TEACHER_BLOCK_RE = re.compile(
+    r"(?P<prefix>\bvar\s+teachers\s*=\s*\[)(?P<body>[\s\S]*?)(?P<suffix>\]\s*;)",
+)
+_TEACHER_ID_RE = re.compile(r"(\bid\s*:\s*)(?:\"[^\"]*\"|\d+)")
+_TEACHER_NAME_RE = re.compile(r"(\bname\s*:\s*\")([^\"]*)(\")")
+_ACTIVITY_CODE_RE = re.compile(
+    r"(actTeacherName\.join\(\',\'\),\s*\")([^\"]*)(\")"
+)
+_ADD_INPUT_IDS_RE = re.compile(
+    r"(addInput\(form,\s*\"ids\",\s*\")\d+(\")"
+)
+_PERSON_FIELD_RE = re.compile(
+    r"(\b(?:name|displayName|fullName|personName|studentName|realName|userName|username|"
+    r"stdName|teacherName|teachersName)\s*[:=]\s*\")([^\"]*)(\")",
+)
+_INTERNAL_ID_RE = re.compile(
+    r"(\b(?:id|ids|userId|personId|recordId|teacherId|courseId|studentId|studentNo|studentNumber|stuNo|"
+    r"stdId|activityId|taskId|projectId|semester\.id|project\.id)\s*[:=]\s*)"
+    r"(\"[^\"]*\"|'[^']*'|\d+)"
+)
+
+
+def snapshot_text_from_string(source):
+    table = parse_course_table(source)
+    fields = ("name", "teachers", "room", "day", "units", "weeks")
+    return {
+        "unit_count": table.unit_count,
+        "courses": [{field: getattr(item, field) for field in fields} for item in table.activities],
+    }
+
+
+def _preserved_timetable(value):
+    return value["unit_count"], tuple(
+        (course["name"], course["room"], course["day"], tuple(course["units"]), tuple(course["weeks"]))
+        for course in value["courses"]
+    )
+
+
+def sanitize_timetable_source(source, secret_values=()):
+    # If a server echoes credentials into a data field, redact them before saving fixtures.
+    for secret in secret_values:
+        if secret:
+            markers = (
+                secret,
+                requests.utils.quote(secret, safe=""),
+                quote_plus(secret),
+                html.escape(secret, quote=True),
+                base64.b64encode(secret.encode("utf-8")).decode("ascii"),
+            )
+            for marker in sorted(set(markers), key=len, reverse=True):
+                source = source.replace(marker, "\u865a\u6784\u51ed\u636e")
+
+    teacher_names = {}
+    next_teacher = [0]
+    next_id = [0]
+
+    def teacher_block(match):
+        body = match.group("body")
+
+        def replace_id(id_match):
+            next_id[0] += 1
+            return id_match.group(1) + str(9000 + next_id[0])
+
+        def replace_name(name_match):
+            original = name_match.group(2)
+            if not original:
+                return name_match.group(0)
+            if original not in teacher_names:
+                next_teacher[0] += 1
+                teacher_names[original] = "\u865a\u6784\u6559\u5e08{}".format(next_teacher[0])
+            return name_match.group(1) + teacher_names[original] + name_match.group(3)
+
+        body = _TEACHER_ID_RE.sub(replace_id, body)
+        body = _TEACHER_NAME_RE.sub(replace_name, body)
+        return match.group("prefix") + body + match.group("suffix")
+
+    sanitized = _TEACHER_BLOCK_RE.sub(teacher_block, source)
+
+    next_course = [0]
+
+    def replace_activity_code(match):
+        next_course[0] += 1
+        return match.group(1) + "FAKE-COURSE-{:03d}".format(next_course[0]) + match.group(3)
+
+    sanitized = _ACTIVITY_CODE_RE.sub(replace_activity_code, sanitized)
+
+    next_student_id = [0]
+
+    def replace_add_input_id(match):
+        next_student_id[0] += 1
+        return match.group(1) + str(990000 + next_student_id[0]) + match.group(2)
+
+    sanitized = _ADD_INPUT_IDS_RE.sub(replace_add_input_id, sanitized)
+
+    def replace_internal_id(match):
+        next_id[0] += 1
+        value = match.group(2)
+        if value.startswith(("\"", "'")):
+            quote = value[0]
+            return match.group(1) + quote + "FAKE-ID-{:04d}".format(next_id[0]) + quote
+        return match.group(1) + str(980000 + next_id[0])
+
+    sanitized = _INTERNAL_ID_RE.sub(replace_internal_id, sanitized)
+    personal_names = {}
+
+    def replace_person_name(match):
+        original = match.group(2)
+        # Keep distinct teacher aliases distinct to avoid merging separate activities.
+        if original in teacher_names.values() or not original:
+            return match.group(0)
+        if original not in personal_names:
+            personal_names[original] = "\u865a\u6784\u59d3\u540d{}".format(len(personal_names) + 1)
+        return match.group(1) + personal_names[original] + match.group(3)
+
+    sanitized = _PERSON_FIELD_RE.sub(replace_person_name, sanitized)
+
+    before = snapshot_text_from_string(source)
+    after = snapshot_text_from_string(sanitized)
+    if _preserved_timetable(before) != _preserved_timetable(after):
+        raise ProbeError("sanitization changed timetable structure")
+    return sanitized
+
+
+def _write_golden(fixture_path, golden_path):
+    value = snapshot_text(fixture_path.read_text(encoding="utf-8"))
+    text = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    golden_path.parent.mkdir(parents=True, exist_ok=True)
+    golden_path.write_text(text, encoding="utf-8")
+
+
+def sanitize_saved_response(raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_FIXTURE,
+                            golden_path=DEFAULT_GOLDEN, secret_values=()):
+    source_path = _find_latest_timetable(raw_dir)
+    source = source_path.read_text(encoding="utf-8")
+    sanitized = sanitize_timetable_source(source, secret_values=secret_values)
+    fixture_path = Path(fixture_path)
+    fixture_path.parent.mkdir(parents=True, exist_ok=True)
+    fixture_path.write_text(sanitized, encoding="utf-8")
+    golden_path = Path(golden_path)
+    _write_golden(fixture_path, golden_path)
+    return fixture_path, golden_path
+
+
+def _field_differences(left, right, path=""):
+    if isinstance(left, dict) and isinstance(right, dict):
+        result = []
+        missing = object()
+        for key in sorted(set(left) | set(right)):
+            child = "{}.{}".format(path, key) if path else str(key)
+            if key not in left or key not in right:
+                result.append((child, left.get(key, missing), right.get(key, missing)))
+            else:
+                result.extend(_field_differences(left[key], right[key], child))
+        return result
+    if isinstance(left, list) and isinstance(right, list):
+        result = []
+        missing = object()
+        for index in range(max(len(left), len(right))):
+            child = "{}[{}]".format(path, index)
+            if index >= len(left) or index >= len(right):
+                result.append((child, left[index] if index < len(left) else missing,
+                               right[index] if index < len(right) else missing))
+            else:
+                result.extend(_field_differences(left[index], right[index], child))
+        return result
+    if left != right:
+        return [(path or "<root>", left, right)]
+    return []
+
+
+
+def _node_snapshot(fixture_path):
+    node_code = (
+        "const fs=require('fs');"
+        "const parse=require('./web/native/parse_timetable.js');"
+        "const source=fs.readFileSync(process.argv[1],'utf8');"
+        "process.stdout.write(JSON.stringify(parse(source)));"
+    )
+    environment = dict(os.environ)
+    environment.pop("SNUT_USER", None)
+    environment.pop("SNUT_PASS", None)
+    completed = subprocess.run(
+        ["node", "-e", node_code, str(fixture_path)],
+        cwd=str(ROOT), env=environment, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, text=True, encoding="utf-8", check=False,
+    )
+    if completed.returncode != 0:
+        raise ProbeError("node comparison failed")
+    try:
+        return json.loads(completed.stdout)
+    except (TypeError, ValueError):
+        raise ProbeError("node comparison output invalid") from None
+
+
+def compare_sanitized_sample(fixture_path=DEFAULT_FIXTURE, emit=True):
+    fixture_path = Path(fixture_path)
+    if not fixture_path.is_file():
+        if emit:
+            print("\u8df3\u8fc7\u771f\u5b9e\u8bfe\u8868\u5bf9\u7167\uff1a\u5c1a\u65e0\u8131\u654f\u6837\u672c")
+        return None
+    python_value = snapshot_text(fixture_path.read_text(encoding="utf-8"))
+    node_value = _node_snapshot(fixture_path)
+    differences = _field_differences(python_value, node_value)
+    if differences:
+        if emit:
+            print("Python/JS \u5bf9\u7167\u5b58\u5728\u5b57\u6bb5\u5dee\u5f02\uff1a")
+            for path, _python_value, _js_value in differences:
+                # ??????????????????????????????
+                print("- " + path)
+        return False
+    if emit:
+        print("Python/JS \u5bf9\u7167\u4e00\u81f4")
+    return True
+
+
+def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_FIXTURE,
+              golden_path=DEFAULT_GOLDEN):
+    raw_dir = Path(raw_dir)
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    client = None
+    try:
+        with _quiet_logging():
+            client = _build_client(username, password, raw_dir)
+            client.prepare()
+            if getattr(client, "_has_captcha", False):
+                raise ProbeCaptchaRequired("captcha required")
+            client.submit()
+            _read_full_timetable(client)
+    except ProbeError:
+        raise
+    except Exception as exc:
+        try:
+            from core_py.auth import AuthError as CoreAuthError
+            from core_py.auth import CaptchaRequired as CoreCaptchaRequired
+        except ImportError:
+            CoreAuthError = type("CoreAuthError", (Exception,), {})
+            CoreCaptchaRequired = type("CoreCaptchaRequired", (Exception,), {})
+
+        if isinstance(exc, CoreCaptchaRequired):
+            raise ProbeCaptchaRequired("captcha required") from None
+        if isinstance(exc, CoreAuthError):
+            raise ProbeAuthFailure("login failed") from None
+        if isinstance(exc, CourseError):
+            raise ProbeError("course query failed") from None
+        if isinstance(exc, requests.RequestException):
+            raise ProbeError("network request failed") from None
+        raise ProbeError("probe failed") from None
+    finally:
+        if client is not None:
+            try:
+                client.session.close()
+            except Exception:
+                pass
+
+    sanitize_saved_response(
+        raw_dir, fixture_path, golden_path, secret_values=(username, password)
+    )
+    return compare_sanitized_sample(fixture_path, emit=True)
+
+
+def _sanitize_only(args):
+    try:
+        sanitize_saved_response(
+            args.raw_dir, args.fixture, args.golden,
+            secret_values=(os.environ.get("SNUT_USER"), os.environ.get("SNUT_PASS")),
+        )
+        result = compare_sanitized_sample(args.fixture, emit=True)
+        return 0 if result else 1
+    except Exception:
+        print("\u8131\u654f\u5931\u8d25\uff1a\u672a\u627e\u5230\u53ef\u7528\u7684\u672c\u5730\u539f\u59cb\u8bfe\u8868\u54cd\u5e94")
+        return 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sanitize-only", action="store_true",
+                        help="\u53ea\u7528\u672c\u5730\u5df2\u4fdd\u5b58\u7684\u539f\u59cb\u54cd\u5e94\u751f\u6210\u8131\u654f\u6837\u672c")
+    args = parser.parse_args(argv)
+
+    if args.sanitize_only:
+        return _sanitize_only(argparse.Namespace(
+            raw_dir=DEFAULT_RAW_DIR, fixture=DEFAULT_FIXTURE, golden=DEFAULT_GOLDEN
+        ))
+
+    username = os.environ.get("SNUT_USER")
+    password = os.environ.get("SNUT_PASS")
+    if not username or not password:
+        print("\u7f3a\u5c11 SNUT_USER \u6216 SNUT_PASS")
+        return 2
+
+    try:
+        result = run_probe(username, password)
+    except ProbeCaptchaRequired:
+        print("\u9700\u8981\u9a8c\u8bc1\u7801")
+        return 3
+    except ProbeThrottle:
+        print("\u68c0\u6d4b\u5230\u9650\u6d41\uff0c\u5df2\u505c\u6b62\u672c\u8f6e")
+        return 4
+    except RequestLimitExceeded:
+        print("\u5df2\u8fbe\u5230\u8bf7\u6c42\u4e0a\u9650\uff0c\u5df2\u505c\u6b62\u672c\u8f6e")
+        return 5
+    except (ProbeError, CourseError, requests.RequestException):
+        print("\u63a2\u9488\u5931\u8d25")
+        return 1
+    except Exception:
+        # Do not print unexpected exception details; they may contain credentials.
+        print("\u63a2\u9488\u5931\u8d25")
+        return 1
+
+    print("\u771f\u5b9e\u8bfe\u8868\u53ea\u8bfb\u63a2\u9488\u5b8c\u6210")
+    return 0 if result is not False else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

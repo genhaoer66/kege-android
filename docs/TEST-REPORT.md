@@ -52,3 +52,15 @@ python scripts/check_native_bridge.py
 python scripts/build_network_apk.py --variant mock
 python scripts/build_apk.py --clean
 ```
+
+## 2026-11-25：T-47 探针脚本与本地 mock 覆盖
+
+- 新增的探针未运行；不构成学校系统验证或课表验收。私有原始目录由根 `.gitignore` 覆盖，真实样本尚不存在。
+- 定向探针测试：14 项通过，覆盖环境变量不泄露、最小间隔、请求上限、非只读 POST 拒绝、限流立即停止、验证码停止、课程 POST 表单约束、脱敏保真和 Python/JS 差异报告；仅使用 mock/合成课表。
+- `scripts/check_offline.py` 增加真实脱敏样本对照；样本缺失时跳过并提示。完整检查在 38 项 Python 测试中有 2 项因缺少 `bs4` 失败，其余 36 项通过；未联网安装依赖。
+
+### T-47 环境复测（2026-11-25）
+
+- `python scripts/check_offline.py`：退出码 0；Python 41 项通过、Node 50 项通过。此结果是当前环境的新复测，不抹去此前因缺少 `bs4` 的失败记录。
+- `python scripts/check_source_untouched.py`：退出码 0；两个只读项目的基线均匹配。
+- 当前无脱敏真实样本，仅跳过本地样本对照；未运行探针或连接真实学校系统。
