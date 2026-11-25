@@ -12,7 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Collections;
 
-public final class MainActivity extends Activity {
+public class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final String HOME = ORIGIN + "/index.html";
     private WebView web;
@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
         web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
+        addLocalCapabilities(web);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -62,6 +63,8 @@ public final class MainActivity extends Activity {
         setContentView(web);
         web.loadUrl(HOME);
     }
+
+    protected void addLocalCapabilities(WebView view) {}
 
     private WebResourceResponse asset(String file, String type) {
         try {

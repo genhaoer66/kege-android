@@ -26,10 +26,14 @@ def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
 
-def verify_preview_boundary(aapt, apk):
-    """拒绝发布带权限、测试网络配置或额外资产的预览包。"""
+def verify_preview_boundary(aapt, apk, reminder_demo=False):
+    """严格核对白名单：普通预览不带权限，提醒专用包无网络权限。"""
     declared = subprocess.check_output([str(aapt), "dump", "permissions", str(apk)], encoding="utf-8")
-    if declared.splitlines() != ["package: com.kege.snut"]:
+    expected = ["package: com.kege.snut.reminderdemo" if reminder_demo else "package: com.kege.snut"]
+    if reminder_demo:
+        expected += ["uses-permission: name='android.permission." + name + "'" for name in
+                     ("POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED")]
+    if sorted(declared.splitlines()) != sorted(expected):
         raise RuntimeError("Preview package or declared permissions do not match the offline build")
     with zipfile.ZipFile(apk) as bundle:
         entries = bundle.namelist()
@@ -41,10 +45,10 @@ def verify_preview_boundary(aapt, apk):
         for name, source in PREVIEW_ASSETS.items():
             if bundle.read("assets/" + name) != source.read_bytes():
                 raise RuntimeError("Preview asset differs from its source: " + name)
-    print("PASS offline APK boundary: expected package, zero permissions, exact preview assets")
+    print("PASS offline APK boundary: expected package, exact declared permissions and preview assets")
 
 
-def build(clean):
+def build(clean, reminder_demo=False):
     sdk = Path(os.environ["ANDROID_HOME"])
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
     tools = sdk / "build-tools" / "34.0.0"
@@ -86,9 +90,14 @@ def build(clean):
             shutil.copyfile(source, destination)
         resources, raw, aligned, signed = (work / part for part in ("res.zip", "raw.apk", "aligned.apk", "signed.apk"))
         run(aapt, "compile", "--dir", ANDROID / "res", "-o", resources)
-        run(aapt, "link", "--manifest", ANDROID / "AndroidManifest.xml", "-I", platform,
+        manifest = ANDROID / ("reminder_demo/AndroidManifest.xml" if reminder_demo else "AndroidManifest.xml")
+        run(aapt, "link", "--manifest", manifest, "-I", platform,
             "--java", generated, "-A", assets, "-o", raw, resources)
         sources = sorted(ANDROID.glob("src/**/*.java")) + sorted(generated.rglob("*.java"))
+        if reminder_demo:
+            sources += sorted((ANDROID / "reminder/src").rglob("*.java"))
+            sources += sorted((ANDROID / "reminder_demo/src").rglob("*.java"))
+            sources.append(ANDROID / "network/src/com/kege/snut/SnapshotStore.java")
         run(javac, "--release", "8", "-encoding", "UTF-8", "-classpath", platform, "-d", classes, *sources)
         run(java, "-cp", d8, "com.android.tools.r8.D8", "--lib", platform, "--min-api", "29",
             "--output", dex, *sorted(classes.rglob("*.class")))
@@ -99,8 +108,8 @@ def build(clean):
             "--ks-pass", "pass:android", "--key-pass", "pass:android", "--out", signed, aligned)
         run(zipalign, "-c", "4", signed)
         run(java, "-jar", signer, "verify", "--verbose", signed)
-        verify_preview_boundary(aapt, signed)
-        final = output / "kege-preview.apk"
+        verify_preview_boundary(aapt, signed, reminder_demo)
+        final = output / ("kege-reminder-demo.apk" if reminder_demo else "kege-preview.apk")
         os.replace(str(signed), str(final))
         print(final)
 
@@ -108,4 +117,6 @@ def build(clean):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clean", action="store_true", help="remove cached Android build files; keep the local debug key")
-    build(parser.parse_args().clean)
+    parser.add_argument("--reminder-demo", action="store_true", help="build the isolated, network-free reminder fixture APK")
+    args = parser.parse_args()
+    build(args.clean, args.reminder_demo)

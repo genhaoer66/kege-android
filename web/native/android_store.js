@@ -38,7 +38,11 @@ function createAndroidStore(root) {
       if (!call("setSettings", [JSON.stringify(value)])) throw new Error("settings save failed");
     },
     async clear() {
-      if (!call("clearCredentials", []) || !call("clearSnapshot", []) || !call("clearSettings", [])) {
+      const operations = ["clearSnapshot", "clearCredentials", "clearSettings"];
+      const results = operations.map(function (name) {
+        try { return call(name, []); } catch (_) { return false; }
+      });
+      if (!results.every(Boolean)) {
         throw new Error("local storage clear failed");
       }
     }

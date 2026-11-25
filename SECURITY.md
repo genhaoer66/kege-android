@@ -6,7 +6,7 @@
 
 ## 网络与传输
 
-- 离线预览 APK 不声明 `INTERNET` 权限，且 assets WebView 禁止自身网络加载。
+- 离线预览和独立提醒测试 APK 都不声明 `INTERNET` 权限，且 assets WebView 禁止自身网络加载。
 - 网络 mock APK 只应安装在 Android Emulator；桥的主机 allowlist 与模拟器 fixture 对应，测试 CA 只用于该 APK 的本机服务。不得输入真实账号或安装到实体机。
 - T-04 探针使用系统信任锚连接认证 HTTPS；EAMS 的测试流程需要 HTTP SSO 回调，Android 明文策略只对构建配置中的 EAMS 主机开启，其他主机默认禁止。原生桥也校验允许主机并手动处理重定向。
 - **重要限制：HTTP 不提供传输机密性或完整性。** T-04 通过仅证明当时的认证跳转/会话建立路径，不证明 EAMS 后续会话安全，也不等于完整课表同步验收。不要在不可信网络环境运行。任何正式版本必须先找到并验证可接受的 HTTPS/安全传输方案，否则不得发布网络功能。
@@ -16,12 +16,18 @@
 
 - 持久化凭据（仅网络原型）与 Cookie 使用 AES-GCM；密钥保存在 Android Keystore，密文存于应用私有 SharedPreferences。退出时删除密文和相应 key。
 - 课表快照存于应用私有文件，**当前未加密**；退出会删除，但取得设备/进程控制权的攻击者仍可能读取快照。按 Android 应用沙箱保护，不应把这描述成端到端或静态加密。
-- Android manifest 设置 `allowBackup=false`；网络包只声明 `INTERNET`，离线预览不声明权限。当前没有通知、位置、联系人或媒体权限。
+- Android manifest 设置 `allowBackup=false`。常规离线预览不声明权限；普通网络 mock 声明 `INTERNET` 和下述提醒相关权限；T-04 只声明 `INTERNET`，没有提醒权限或入口。没有位置、联系人或媒体权限。
 - T-04 专用包不注入凭据/快照存储，不保存账号或密码，Cookie 仅内存使用并在结束/失败路径清除；用户输入仅由本人操作。
 
 ## WebView 与桥
 
-本机页面通过固定 appassets origin 提供；WebView 禁止 file/content access、DOM storage 与自身网络请求，外部导航被拦截。NativeBridge 对 scheme 与 hostname 做检查，不允许任意浏览；运行时仍包含 WebView JavaScript bridge，因此只能加载本仓库的受控 bundle，禁止远程脚本/CDN 或任意 HTML。
+本机页面通过固定 appassets origin 提供；WebView 禁止 file/content access 与自身网络请求；普通离线预览允许 DOM storage 保存本地视图设置，外部导航被拦截。NativeBridge 对 scheme 与 hostname 做检查，不允许任意浏览；运行时仍包含 WebView JavaScript bridge，因此只能加载本仓库的受控 bundle，禁止远程脚本/CDN 或任意 HTML。
+
+## T-50 课前提醒
+
+- 独立测试包只使用虚构课表，不连接网络、不保存真实身份。测试包和普通网络 mock 声明 `POST_NOTIFICATIONS`、`SCHEDULE_EXACT_ALARM` 和 `RECEIVE_BOOT_COMPLETED`；默认关闭，缺通知或精确闹钟权限时不排程，不改用非精确闹钟。
+- WebView 仅可打开非导出的原生提醒设置，不能直接授予权限或创建闹钟。原生代码只排下一次提醒；私有广播接收器按本机快照重新核对，闹钟 Intent 只带时间戳。课程通知设为锁屏私密，可视性仍受系统通知设置控制；退出账户会清除提醒设置、排程和已发提醒。
+- 真机已复核设置与授权引导；准时通知、重启恢复未验收。
 
 ## 已知风险与发布门槛
 

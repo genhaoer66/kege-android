@@ -11,6 +11,8 @@ test("frontend uses the injected API capability without an isApp branch", functi
   assert.ok(source.indexOf('path === "/api/calendar/export"') < source.indexOf('window.KegeApi && typeof window.KegeApi.handle'));
   assert.match(source, /api\("\/api\/calendar\/export", \{ics: ics\}, "POST"\)/);
   assert.match(source, /calendar-export-button/);
+  assert.ok(source.indexOf('path === "/api/reminders/settings"') < source.indexOf('window.KegeApi && typeof window.KegeApi.handle'));
+  assert.match(source, /api\("\/api\/reminders\/settings", null, "POST"\)/);
   assert.match(source, /api\("\/api\/settings",\s*null,\s*"GET"\)/);
   assert.match(source, /api\("\/api\/settings",\s*\{campus:[^}]+\},\s*"POST"\)/);
   assert.match(source, /touchstart/);

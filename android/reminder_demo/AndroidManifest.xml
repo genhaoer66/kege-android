@@ -1,0 +1,30 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.kege.snut.reminderdemo" android:versionCode="1" android:versionName="0.1.0-reminder-demo">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <application android:allowBackup="false" android:usesCleartextTraffic="false"
+        android:label="课格 · 提醒测试" android:icon="@drawable/kege"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="com.kege.snut.ReminderSettingsActivity" android:exported="false"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <receiver android:name="com.kege.snut.ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <provider android:name="com.kege.snut.CalendarShareProvider"
+            android:authorities="com.kege.snut.reminderdemo.calendar" android:exported="false"
+            android:grantUriPermissions="true" />
+        <activity android:name="com.kege.snut.ReminderDemoActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

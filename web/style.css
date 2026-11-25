@@ -242,6 +242,7 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 .settings-panel label {display:block;margin-top:20px;font-size:var(--fs-small);font-weight:600}
 .settings-panel select {display:block;width:100%;min-height:44px;margin-top:6px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);color:var(--text);font:inherit}
 .settings-panel #settings-error {color:var(--danger)}
+.settings-secondary {min-height:44px;margin-top:12px;padding:0 14px;border:1px solid var(--border)}
 .settings-actions {display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .settings-actions button {min-height:44px;padding:0 14px;border:1px solid var(--border)}
 #settings-save {background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}

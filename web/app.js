@@ -246,6 +246,20 @@
         return Promise.resolve({status: 501, body: {code: "not_implemented", error: "当前浏览器不支持日历导出"}});
       }
     }
+    if (path === "/api/reminders/settings") {
+      var reminder = window.KegeReminderSettings;
+      var available = !!reminder && typeof reminder.open === "function";
+      if (method === "GET") return Promise.resolve({status: 200, body: {available: available}});
+      if (method === "POST" && available) {
+        try {
+          reminder.open();
+          return Promise.resolve({status: 200, body: {opened: true}});
+        } catch (_) {
+          return Promise.resolve({status: 500, body: {code: "LOCAL_IO", error: "无法打开课前提醒设置"}});
+        }
+      }
+      return Promise.resolve({status: 501, body: {code: "not_implemented", error: "当前版本不支持课前提醒"}});
+    }
     if (window.KegeApi && typeof window.KegeApi.handle === "function") {
       return Promise.resolve(window.KegeApi.handle(path, body, method));
     }
@@ -699,6 +713,18 @@
       return true;
     };
     $("fatal-retry").addEventListener("click", boot);
+    api("/api/reminders/settings", null, "GET").then(function (result) {
+      $("reminder-settings").hidden = !result.body.available;
+    });
+    $("reminder-settings").addEventListener("click", function () {
+      api("/api/reminders/settings", null, "POST").then(function (result) {
+        if (result.status !== 200) {
+          var error = $("settings-error");
+          error.textContent = result.body.error;
+          error.hidden = false;
+        }
+      });
+    });
     $("settings-cancel").addEventListener("click", closeSettings);
     $("settings-save").addEventListener("click", saveSettings);
     $("semester-select").addEventListener("change", function () {
@@ -789,7 +815,7 @@
       if (!$("settings-dialog").hidden) {
         if (event.key === "Escape") { event.preventDefault(); closeSettings(); }
         if (event.key === "Tab") {
-          var items = $("settings-panel").querySelectorAll("button:not([disabled]), select:not([disabled])");
+          var items = $("settings-panel").querySelectorAll("button:not([disabled]):not([hidden]), select:not([disabled]), input:not([disabled]):not([hidden])");
           event.preventDefault();
           if (!items.length) { $("settings-cancel").focus(); return; }
           var first = items[0], last = items[items.length - 1];

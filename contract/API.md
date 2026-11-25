@@ -24,6 +24,7 @@
 | `GET /api/todo` | 拟定 | 计划书 F1 学习通待办只读；协议样本未具备，当前返回 `not_implemented`。 |
 | `GET/POST /api/settings` | 已实现 | 只读写本机校区、后台刷新约束、已同步学期起始日和当前本地学期选择。 |
 | `POST /api/calendar/export` | 已实现（本地客户端能力） | 仅接收本机生成的 iCalendar 文本并交给 Android 以 `content://` 打开或分享，或在浏览器下载；不进入学校接口、NativeApi 或本地桥网络请求。 |
+| `GET/POST /api/reminders/settings` | 已实现（本地客户端能力） | 查询原生提醒设置是否存在，或打开原生设置页；不读取课表或修改权限，不发 HTTP 请求。 |
 
 本次核对的原计划路径均能对应计划书 §5 的 T-10 契约范围或 A7 本机学期缓存，故路径状态为“已实现/拟定”，没有将其中任何路径标成“不做”。日历导出是只在客户端处理的本地能力，不能借此发起学校请求。计划书 §2 未列入的学校写操作、选课提交、评教提交、签到、刷课、答题和交作业均为**不做**，没有对应 API 路径。
 
@@ -92,6 +93,10 @@ G1 HTTP 服务要求 `Authorization: Bearer <随机口令>`；缺少/错误口�
 ```
 
 POST 至少提供一个字段。`campus` 只能是 `south`（南校区）或 `north`（北校区）；后台刷新间隔不得小于 6 小时；网络桥的 `semesterStarts` 只接受本机已有学期 ID 到“第 1 周周一”的映射，日期必须是周一的 `YYYY-MM-DD`；`selectedSemesterId` 只能指向本机已有快照或为 `null`。离线演示在无快照时仅允许为内置演示课表保存本机起始日，不创建学期条目。设置只写本机。
+
+### `GET/POST /api/reminders/settings`（本机客户端能力）
+
+共享前端在 `api()` 内截获，不发往 HTTP、本地桥、学校接口或 `NativeApi`。`GET` 返回 `200 {available: boolean}`。`POST` 无请求参数；在支持的 Android 构建中调用 `KegeReminderSettings.open()`，返回 `200 {opened: true}` 表示打开请求已交给原生端，不代表权限已授予、提醒已启用或已排程。没有此能力时 `POST` 返回 `501 not_implemented`，桥调用抛错时返回 `500 LOCAL_IO`。具体权限、开关及提前分钟数由用户在原生界面配置。
 
 ## 3. 拟定路径的最小外壳
 

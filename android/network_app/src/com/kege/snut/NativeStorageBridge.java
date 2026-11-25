@@ -11,8 +11,6 @@ import org.json.JSONObject;
  * Web Storage. The class is not included in the offline preview.
  */
 public final class NativeStorageBridge {
-    private static final String SETTINGS_PREFS = "kege_settings";
-    private static final String SETTINGS_KEY = "json";
     private final Context context;
     private final CredentialStore credentials;
     private final SnapshotStore snapshot;
@@ -22,7 +20,7 @@ public final class NativeStorageBridge {
         this.context = context.getApplicationContext();
         this.credentials = new CredentialStore(this.context);
         this.snapshot = new SnapshotStore(this.context);
-        this.settings = this.context.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE);
+        this.settings = this.context.getSharedPreferences(ReminderEngine.SETTINGS_PREFS, Context.MODE_PRIVATE);
     }
 
     @JavascriptInterface
@@ -63,6 +61,7 @@ public final class NativeStorageBridge {
     public synchronized boolean saveSnapshot(String json, String updatedAt, String semesterId) {
         try {
             snapshot.save(semesterId, json, updatedAt);
+            ReminderEngine.snapshotSaved(context, semesterId);
             return true;
         } catch (Exception error) {
             return false;
@@ -91,8 +90,9 @@ public final class NativeStorageBridge {
     @JavascriptInterface
     public synchronized boolean clearSnapshot() {
         try {
+            boolean remindersCleared = ReminderEngine.clear(context);
             snapshot.clear();
-            return true;
+            return remindersCleared;
         } catch (Exception error) {
             return false;
         }
@@ -100,14 +100,16 @@ public final class NativeStorageBridge {
 
     @JavascriptInterface
     public synchronized String getSettings() {
-        return settings.getString(SETTINGS_KEY, "");
+        return settings.getString(ReminderEngine.SETTINGS_KEY, "");
     }
 
     @JavascriptInterface
     public synchronized boolean setSettings(String json) {
         try {
             new JSONObject(json);
-            return settings.edit().putString(SETTINGS_KEY, json).commit();
+            boolean saved = settings.edit().putString(ReminderEngine.SETTINGS_KEY, json).commit();
+            if (saved) ReminderEngine.refreshSoon(context);
+            return saved;
         } catch (Exception error) {
             return false;
         }
@@ -115,6 +117,7 @@ public final class NativeStorageBridge {
 
     @JavascriptInterface
     public synchronized boolean clearSettings() {
-        return settings.edit().clear().commit();
+        boolean remindersCleared = ReminderEngine.clear(context);
+        return settings.edit().clear().commit() && remindersCleared;
     }
 }

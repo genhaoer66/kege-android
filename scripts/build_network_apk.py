@@ -17,6 +17,8 @@ T04_APP = ROOT / "android/t04_app"
 NETWORK_SOURCES = sorted((ROOT / "android/network/src").rglob("*.java")) + sorted(
     (MOCK_APP / "src").rglob("*.java")
 ) + sorted((ROOT / "android/src").glob("com/kege/snut/CalendarShare*.java"))
+REMINDER_SOURCES = sorted((ROOT / "android/reminder/src").rglob("*.java"))
+REMINDER_PERMISSIONS = ("POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED")
 NATIVE_SOURCES = [
     "crypto.js", "parse_timetable.js", "session.js", "api.js", "bridge.js",
     "android_store.js", "runtime.js", "bootstrap.js"
@@ -153,7 +155,7 @@ def build(variant):
         run(aapt, "link", "--manifest", app_root / "AndroidManifest.xml", "-I", platform,
             "--java", generated, "-A", assets, "-o", raw, compiled_res)
         run(javac, "--release", "8", "-encoding", "UTF-8", "-classpath", platform,
-            "-d", classes, *(NETWORK_SOURCES + [config_source]))
+            "-d", classes, *(NETWORK_SOURCES + REMINDER_SOURCES + [config_source]))
         run(java, "-cp", d8, "com.android.tools.r8.D8", "--lib", platform, "--min-api", "29",
             "--output", dex, *sorted(classes.rglob("*.class")))
         with zipfile.ZipFile(raw, "a", compression=zipfile.ZIP_DEFLATED) as bundle:
@@ -167,7 +169,10 @@ def build(variant):
         permissions = subprocess.check_output([str(aapt), "dump", "permissions", str(signed)], encoding="utf-8")
         package = "com.kege.snut.t04test" if is_t04 else "com.kege.snut.network"
         expected_permissions = ["package: " + package, "uses-permission: name='android.permission.INTERNET'"]
-        if permissions.splitlines() != expected_permissions:
+        if not is_t04:
+            expected_permissions += ["uses-permission: name='android.permission." + name + "'"
+                                     for name in REMINDER_PERMISSIONS]
+        if sorted(permissions.splitlines()) != sorted(expected_permissions):
             raise RuntimeError("network APK package/permission boundary mismatch")
         with zipfile.ZipFile(signed) as bundle:
             entries = set(bundle.namelist())

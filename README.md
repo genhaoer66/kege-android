@@ -2,15 +2,16 @@
 
 ## 当前状态
 
-本仓库是独立原型，**尚不是可供日常使用或正式分发的课表 App**。当前有三种互相隔离的构建：
+本仓库是独立原型，**尚不是可供日常使用或正式分发的课表 App**。当前有四种互相隔离的构建：
 
 | 产物 | 用途 | 网络/账号边界 |
 |---|---|---|
 | `dist/kege-preview.apk` | 虚构课表离线预览 | 无 `INTERNET` 权限；不含登录入口，不连接网络 |
+| `dist/kege-reminder-demo.apk` | T-50 课前提醒真机测试 | 无 `INTERNET` 权限；仅使用固定虚构课表，不含登录入口 |
 | `dist/kege-network.apk` | 登录、会话恢复和清除流程的本机 mock 自动化 | 仅用于 Android 模拟器；只连 `10.0.2.2` 上的本机 fixture；禁止输入真实账号 |
 | `dist/kege-t04-test.apk` | T-04 手动认证/教务会话探针 | 仅在用户主动操作时连接；不读课表、不保存账号/密码；不是日常使用包 |
 
-T-04 曾由用户本人报告通过。完整课表功能、作息表、成绩/考试等扩展、正式签名和发布验收仍未完成。Android 实体机当前画面最近只读检查到 T-04 空白登录页；没有再次提交登录。
+T-04 曾由用户本人报告通过，不等于真实课表读取验收。T-44 日历导出已由用户完成实体机导入；T-50 已验证实体机设置入口，实际通知与重启恢复待验收。真实课表、成绩/考试等扩展、正式签名和发布验收仍未完成。
 
 ## 构建与测试
 
@@ -20,6 +21,7 @@ T-04 曾由用户本人报告通过。完整课表功能、作息表、成绩/�
 $env:JAVA_HOME = 'D:\AndroidDev\jdk-17'
 $env:ANDROID_HOME = 'D:\AndroidDev\sdk'
 python scripts/build_apk.py --clean
+python scripts/build_apk.py --reminder-demo
 python scripts/check_offline.py
 python scripts/check_source_untouched.py
 python scripts/check_privacy.py
@@ -40,6 +42,7 @@ python scripts/check_android_network_restore.py emulator-5558
 ## 安装与使用
 
 - 预览 APK 只显示内置的虚构课程，不需要登录。构建后可用 `adb install -r dist/kege-preview.apk` 安装到 Android 10+ 设备；它没有网络权限，看到“虚构课表/离线样例”是预期行为。
+- 提醒测试 APK 独立安装为“课格 · 提醒测试”。打开“设置 → 课前提醒”，默认关闭、提前 15 分钟（可设 1–120 分钟）。需要通知和精确闹钟权限时由本人授权，启用后点保存，以设置页显示的下一次提醒时间为准。提醒演示固定使用打包的样例日期及南校区作息，不使用 Web 预览中临时改动的校区或日期。普通预览不提供提醒。
 - 网络 mock APK 只安装到模拟器，并应通过下方自动化脚本启动本机服务；禁止输入真实账号。
 - T-04 是一次性手动探针，不是日常 App。用户本人若需复测，先阅读 [T-04 操作说明](docs/T04-真机联调操作.md)；本仓库不会代填或代提交账号。
 - 安装调试 APK 时，Android 可能要求为当前文件来源开启“允许安装未知应用”；安装后可关闭该授权。APK 使用本机调试签名，不代表正式发行签名。

@@ -73,6 +73,7 @@ public final class NetworkActivity extends Activity {
         if (!t04Mode) {
             NativeStorageBridge storage = new NativeStorageBridge(this);
             web.addJavascriptInterface(storage, "NativeStorage");
+            web.addJavascriptInterface(new ReminderSettingsBridge(this), "KegeReminderSettings");
         }
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -147,6 +148,12 @@ public final class NetworkActivity extends Activity {
         web.evaluateJavascript("window.closeCourseDetails()", handled -> {
             if (!"true".equals(handled)) super.onBackPressed();
         });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if ("com.kege.snut.network".equals(getPackageName())) ReminderEngine.refreshSoon(this);
     }
 
     @Override

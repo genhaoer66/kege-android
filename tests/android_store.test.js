@@ -37,3 +37,14 @@ test("Android store uses the storage bridge, never the HTTP transport bridge", a
 test("Android store fails closed when the storage facade is not injected", function () {
   assert.throws(() => createAndroidStore({NativeBridge: {req() {}}}), /NativeStorage is unavailable/);
 });
+
+test("Android logout attempts every local cleanup even if credential clearing fails", async function () {
+  const calls = [];
+  const store = createAndroidStore({NativeStorage: {
+    clearCredentials() { calls.push("credentials"); return false; },
+    clearSnapshot() { calls.push("snapshot-or-reminder"); return true; },
+    clearSettings() { calls.push("settings"); return true; }
+  }});
+  await assert.rejects(store.clear(), /local storage clear failed/);
+  assert.deepEqual(calls, ["snapshot-or-reminder", "credentials", "settings"]);
+});
