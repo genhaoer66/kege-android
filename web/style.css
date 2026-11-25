@@ -287,5 +287,22 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 .exam-time {margin-top:3px;color:var(--text);font-variant-numeric:tabular-nums}
 .exam-place {color:var(--text-2);font-size:var(--fs-small)}
 @media (max-width:420px) { .bar-info {gap:5px} #view-tabs button {width:48px} }
+.exam-personal {margin-top:8px;border-inline-start:2px solid var(--border);padding-inline-start:9px;color:var(--text-2);font-size:var(--fs-small);line-height:1.5;font-variant-numeric:tabular-nums}
+.exam-personal strong {color:var(--text);font-weight:600}
+.exam-edit {margin-top:4px;color:var(--accent);font-size:var(--fs-small);font-weight:600;padding:0 8px;margin-inline-start:-8px}
+.exam-supplement {grid-column:1 / -1;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:14px}
+.exam-supplement h4 {font-size:var(--fs-h3);line-height:1.4}
+.exam-supplement p {margin-top:4px;color:var(--text-2);font-size:var(--fs-small);line-height:1.5}
+.exam-supplement-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.exam-supplement-fields label {min-width:0;display:grid;gap:4px;color:var(--text-2);font-size:var(--fs-small);font-weight:600}
+.exam-supplement-fields input {width:100%;min-width:0;min-height:var(--tap);border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);color:var(--text);font:inherit;padding:0 8px;font-variant-numeric:tabular-nums}
+.exam-supplement-room {grid-column:1 / -1}
+.exam-supplement .exam-supplement-error {margin-top:10px;color:var(--warn);font-weight:600}
+.exam-supplement-actions {display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.exam-supplement-actions button {width:auto;height:var(--tap);min-height:var(--tap);padding:0 9px;margin:0;font-size:var(--fs-small)}
+@media (max-width:480px) {
+  .exam-supplement-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .exam-supplement-fields label:first-child {grid-column:1 / -1}
+}
 @media (max-width:350px) { .exam-filters {grid-template-columns:minmax(0,1fr)} }
-@media print {#exam-entry,#exam-back,#exam-retry {display:none!important}}
+@media print {#exam-entry,#exam-back,#exam-retry,.exam-edit,.exam-supplement {display:none!important}}

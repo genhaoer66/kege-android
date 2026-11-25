@@ -66,12 +66,118 @@
     };
   }
 
-  function createView($, node, request, onToggle) {
+  // 本机补充与教务记录分开保存，不传给查询接口。
+  var PERSONAL_KEY = "kege.demo.exam-supplements.v1";
+  function supplementKey(result, row) {
+    if (result.demo !== true || !row.name || !row.kind) return null;
+    return JSON.stringify([result.semesterId, result.examBatch, row.name, row.kind]);
+  }
+  function uniqueSupplementKeys(result) {
+    var keys = result.rows.map(function (row) { return supplementKey(result, row); });
+    var counts = new Map();
+    keys.forEach(function (key) { counts.set(key, (counts.get(key) || 0) + 1); });
+    return keys.map(function (key) { return counts.get(key) === 1 ? key : null; });
+  }
+  function validateSupplement(fields) {
+    function value(field) { return typeof fields[field] === "string" ? fields[field].trim() : ""; }
+    var date = value("date"), start = value("start"), end = value("end"), room = value("room");
+    var time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    if (date || start || end) {
+      if (!date || !start) return {error: "填写时间时，请同时选择考试日期和开始时间。"};
+      var stamp = /^\d{4}-\d{2}-\d{2}$/.test(date) && !date.startsWith("0000-") ? Date.parse(date + "T00:00:00Z") : NaN;
+      if (!Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== date || !time.test(start)) {
+        return {error: "请输入有效的考试日期和开始时间。"};
+      }
+      if (end && (!time.test(end) || end <= start)) return {error: "结束时间须晚于同一天的开始时间。"};
+    }
+    if (room.length > 100) return {error: "考试地点最多填写 100 个字符。"};
+    if (!date && !room) return {error: "请至少填写考试时间或地点。"};
+    return {value: {date: date, start: start, end: end, room: room}};
+  }
+  function createSupplementStore(getStorage) {
+    function read(storage) {
+      var raw = storage.getItem(PERSONAL_KEY);
+      if (raw === null) return {};
+      var data = JSON.parse(raw);
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid exam supplements");
+      return data;
+    }
+    return {
+      get: function (key) {
+        try {
+          var data = read(getStorage());
+          var item = has(data, key) && data[key];
+          return item && validateSupplement(item).value || null;
+        } catch (_) { return null; }
+      },
+      save: function (key, fields) {
+        if (typeof key !== "string" || !key.startsWith("[")) return {error: "无法识别这条考试。"};
+        var result = fields === null ? {} : validateSupplement(fields);
+        if (result.error) return result;
+        try {
+          var storage = getStorage(), data = read(storage);
+          if (fields === null) delete data[key];
+          else data[key] = result.value;
+          if (Object.keys(data).length) storage.setItem(PERSONAL_KEY, JSON.stringify(data));
+          else storage.removeItem(PERSONAL_KEY);
+          return result;
+        } catch (_) { return {error: "无法保存到本机，已保存的内容未更改。"}; }
+      }
+    };
+  }
+
+  function createView($, node, request, onToggle, getStorage) {
     var page = $("exam-page"), entry = $("exam-entry"), term = $("exam-term"), batch = $("exam-batch"),
       output = $("exam-output"), message = $("exam-result-message"), list = $("exam-list"),
       retry = $("exam-retry"), filters = $("exam-filters"), status = $("exam-status");
-    var query, enabled = false, catalogReady = false;
+    var query, enabled = false, catalogReady = false, latestResult = null, editor = null;
+    var supplements = createSupplementStore(getStorage), triggers = new Map();
+    function closeEditor(focus) {
+      if (!editor) return false;
+      var trigger = editor.trigger;
+      editor.form.remove();
+      editor = null;
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.removeAttribute("aria-controls");
+      if (focus) trigger.focus();
+      return true;
+    }
+    function editSupplement(item, key, row, personal, trigger) {
+      closeEditor(false);
+      var form = $("exam-supplement-template").content.firstElementChild.cloneNode(true);
+      var heading = node("h4", null, "补充「" + row.name + "」的安排");
+      heading.id = "exam-supplement-title";
+      heading.tabIndex = -1;
+      form.prepend(heading);
+      var error = form.querySelector("[role=alert]");
+      var clear = form.querySelector("[data-exam-clear]");
+      ["date", "start", "end", "room"].forEach(function (field) { form.elements.namedItem(field).value = personal ? personal[field] : ""; });
+      clear.hidden = !personal;
+      function save(fields) {
+        var response = supplements.save(key, fields);
+        if (response.error) { error.hidden = false; error.textContent = response.error; return; }
+        closeEditor(false);
+        renderRows(latestResult);
+        (triggers.get(key) || $("exam-title")).focus();
+        status.textContent = fields === null ? "已移除本机补充安排。" : "已保存本机补充安排。";
+      }
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (form.querySelector("input:invalid")) { error.hidden = false; error.textContent = "请检查考试日期和时间。"; return; }
+        var data = new FormData(form);
+        save({date: data.get("date"), start: data.get("start"), end: data.get("end"), room: data.get("room")});
+      });
+      form.querySelector("[data-exam-cancel]").addEventListener("click", function () { closeEditor(true); });
+      clear.addEventListener("click", function () { save(null); });
+      item.appendChild(form);
+      editor = {form: form, trigger: trigger};
+      trigger.setAttribute("aria-expanded", "true");
+      trigger.setAttribute("aria-controls", "exam-supplement-editor");
+      heading.focus();
+    }
     function showState(kind, text) {
+      closeEditor(false);
+      triggers.clear();
       list.textContent = "";
       message.textContent = text;
       message.hidden = false;
@@ -79,10 +185,11 @@
       output.setAttribute("aria-busy", kind === "loading" ? "true" : "false");
       status.textContent = text;
     }
-    function renderRows(rows) {
+    function renderRows(result) {
+      var rows = result.rows, keys = uniqueSupplementKeys(result);
       if (!rows.length) { showState("empty", "此学期、此批次没有考试安排。"); return; }
       showState("ready", "共 " + rows.length + " 项考试");
-      rows.forEach(function (row) {
+      rows.forEach(function (row, index) {
         var item = node("li", "exam-item"), date = node("div", "exam-date"),
           detail = node("div", "exam-detail"), heading = node("div", "exam-item-heading"),
           chip = node("span", "exam-state", STATUS[row.status]);
@@ -100,6 +207,26 @@
         detail.appendChild(heading);
         detail.appendChild(node("p", "exam-time", row.start ? row.start + "–" + row.end : "时间未安排"));
         detail.appendChild(node("p", "exam-place", row.room || "地点未安排"));
+        var key = keys[index], personal = key && supplements.get(key);
+        if (personal) {
+          var note = node("div", "exam-personal");
+          note.appendChild(node("strong", null, "我的补充 · 仅本机"));
+          if (personal.date) note.appendChild(node("p", null, personal.date + " " + personal.start + (personal.end ? "–" + personal.end : "")));
+          if (personal.room) note.appendChild(node("p", null, "地点：" + personal.room));
+          detail.appendChild(note);
+        }
+        if (key && (row.status === "pending" || !row.room || personal)) {
+          var trigger = node("button", "exam-edit", personal ? "编辑补充" : "补充时间或地点");
+          trigger.type = "button";
+          trigger.setAttribute("aria-label", trigger.textContent + "：" + row.name);
+          trigger.setAttribute("aria-expanded", "false");
+          trigger.addEventListener("click", function () {
+            if (editor && editor.trigger === trigger) closeEditor(true);
+            else editSupplement(item, key, row, personal, trigger);
+          });
+          triggers.set(key, trigger);
+          detail.appendChild(trigger);
+        }
         item.appendChild(date);
         item.appendChild(detail);
         list.appendChild(item);
@@ -125,7 +252,8 @@
         refresh();
         return;
       }
-      renderRows(value.rows);
+      latestResult = value;
+      renderRows(value);
     });
     function refresh() {
       if (!catalogReady) {
@@ -151,6 +279,7 @@
     function close(focus) {
       if (page.hidden) return false;
       query.cancel();
+      closeEditor(false);
       setOpen(false);
       if (focus) entry.focus();
       return true;
@@ -171,6 +300,7 @@
     });
     return {
       close: close,
+      closeEditor: closeEditor,
       sync: function (available) {
         enabled = available;
         if (!enabled) close(false);
@@ -178,7 +308,8 @@
       }
     };
   }
-  var service = {createPreviewQuery: createPreviewQuery, createLatestQuery: createLatestQuery, createView: createView};
+  var service = {createPreviewQuery: createPreviewQuery, createLatestQuery: createLatestQuery, createView: createView,
+    createSupplementStore: createSupplementStore, validateSupplement: validateSupplement, uniqueSupplementKeys: uniqueSupplementKeys};
   if (typeof module !== "undefined") module.exports = service;
   else window.KegeExams = service;
 }());

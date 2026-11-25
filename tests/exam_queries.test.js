@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {createPreviewQuery, createLatestQuery} = require("../web/data/exams.js");
+const {createPreviewQuery, createLatestQuery, createSupplementStore, validateSupplement, uniqueSupplementKeys} = require("../web/data/exams.js");
 const {parseExamTable} = require("../web/native/parse_exams.js");
 const fixture = require("../contract/fixtures/exams_preview.json");
 const clock = () => new Date("2026-11-25T13:00:00Z");
@@ -88,4 +88,58 @@ test("last query wins, closing cancels, and an invalid scope is an error", async
   pending.get("wrong")({status: 200, body: "other scope"});
   await mismatch;
   assert.deepEqual(seen.at(-1), ["error", undefined]);
+});
+
+
+test("local exam supplements accept place-only or start-only on a valid date", () => {
+  const place = validateSupplement({room: "  实验楼东门 <自填>  "});
+  assert.deepEqual(place.value, {date: "", start: "", end: "", room: "实验楼东门 <自填>"});
+  const start = validateSupplement({date: "2028-02-29", start: "00:00"});
+  assert.deepEqual(start.value, {date: "2028-02-29", start: "00:00", end: "", room: ""});
+  assert.equal(validateSupplement({date: "2028-02-29", start: "08:30", end: "09:00"}).value.end, "09:00");
+});
+
+test("local exam supplements reject empty, incomplete, impossible, or back-to-front inputs", () => {
+  for (const fields of [{}, {room: " \n"}, {start: "09:00"}, {date: "2028-02-29"},
+    {date: "2027-02-29", start: "10:00"}, {date: "2026-11-26", start: "25:00"},
+    {date: "2026-11-26", start: "10:00", end: "10:00"}, {date: "2026-11-26", start: "10:00", end: "09:50"},
+    {room: "路".repeat(101)}]) assert.ok(validateSupplement(fields).error, JSON.stringify(fields));
+});
+
+test("local exam supplements persist across reload, edit and removal without touching the result", () => {
+  const records = new Map();
+  const storage = {getItem: k => records.has(k) ? records.get(k) : null, setItem: (k,v) => records.set(k,v), removeItem: k => records.delete(k)};
+  const row = Object.freeze({name: "材料力学", kind: "期末考试", status: "pending", date: null});
+  const result = {demo: true, semesterId: "demo-autumn", examBatch: "final", rows: [row]};
+  const [key] = uniqueSupplementKeys(result);
+  const [other] = uniqueSupplementKeys({...result, semesterId: "demo-spring"});
+  const [differentBatch] = uniqueSupplementKeys({...result, examBatch: "retake"});
+  const store = createSupplementStore(() => storage);
+  assert.equal(store.save(key, {room: "实验楼"}).value.room, "实验楼");
+  const reloaded = createSupplementStore(() => storage);
+  assert.equal(reloaded.get(key).room, "实验楼");
+  assert.equal(reloaded.get(other), null);
+  assert.equal(reloaded.get(differentBatch), null);
+  assert.equal(reloaded.save(key, {}).error !== undefined, true);
+  assert.equal(reloaded.get(key).room, "实验楼");
+  assert.equal(reloaded.save(key, {room: "教学楼"}).value.room, "教学楼");
+  assert.equal(reloaded.get(key).room, "教学楼");
+  assert.deepEqual(reloaded.save(key, null), {});
+  assert.equal(reloaded.get(key), null);
+  assert.equal(records.size, 0);
+  assert.deepEqual(row, {name: "材料力学", kind: "期末考试", status: "pending", date: null});
+});
+
+test("duplicate or non-preview exams are not editable and storage failure does not claim success", () => {
+  const row = {name: "材料力学", kind: "期末考试"};
+  const result = {demo: true, semesterId: "demo-autumn", examBatch: "final", rows: [row]};
+  assert.deepEqual(uniqueSupplementKeys({...result, rows: [row, {...row}]}), [null, null]);
+  assert.deepEqual(uniqueSupplementKeys({...result, demo: false}), [null]);
+  const [key] = uniqueSupplementKeys(result);
+  const old = JSON.stringify({[key]: {room: "已保存"}});
+  const store = createSupplementStore(() => ({getItem: () => old, setItem: () => { throw Error(); }, removeItem: () => { throw Error(); }}));
+  assert.ok(store.save(key, {room: "未保存"}).error);
+  assert.equal(store.get(key).room, "已保存");
+  assert.ok(store.save(key, null).error);
+  assert.equal(store.get(key).room, "已保存");
 });

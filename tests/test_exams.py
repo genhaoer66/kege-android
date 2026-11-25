@@ -23,6 +23,11 @@ class ExamTableTest(unittest.TestCase):
         ])
         self.assertEqual(parse_exam_table(FIXTURE)[0]["status"], "scheduled")
 
+    def test_result_preserves_each_rows_original_exam_category(self):
+        mixed = FIXTURE.replace("<td>期末考试</td>", "<td>重修考试</td>", 1)
+        self.assertEqual([row["kind"] for row in parse_exam_table(mixed)],
+                         ["重修考试", "期末考试", "期末考试"])
+
     def test_preview_fixture_matrix_parses_in_python(self):
         path = Path(__file__).resolve().parents[1] / "contract/fixtures/exams_preview.json"
         fixture = json.loads(path.read_text(encoding="utf-8"))

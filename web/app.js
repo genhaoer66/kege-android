@@ -711,7 +711,7 @@
         if (state.logoutTrigger) state.logoutTrigger.focus();
         return true;
       }
-      if ($("sheet").hidden) return !!(examView && examView.close(true));
+      if ($("sheet").hidden) return !!(examView && (examView.closeEditor(true) || examView.close(true)));
       closeSheet();
       return true;
     };
@@ -845,7 +845,10 @@
         return;
       }
       if (!$("exam-page").hidden) {
-        if (event.key === "Escape" && event.target.tagName !== "SELECT") { event.preventDefault(); examView.close(true); }
+        if (event.key === "Escape" && event.target.tagName !== "SELECT") {
+          event.preventDefault();
+          if (!examView.closeEditor(true)) examView.close(true);
+        }
         return;
       }
       if (!state.data || $("pane-week").hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable) return;
@@ -870,7 +873,7 @@
         return response.json();
       });
     }, window.parseExamTable, function () { return new Date(); });
-    examView = window.KegeExams.createView($, node, previewExamQuery, renderTabs);
+    examView = window.KegeExams.createView($, node, previewExamQuery, renderTabs, function () { return window.localStorage; });
   }
   bindEvents();
   window.KegeAppReload = boot;

@@ -105,13 +105,14 @@ POST 至少提供一个字段。`campus` 只能是 `south`（南校区）或 `no
 - `GET /api/exams/options`：返回 `{demo: true, currentId, semesters: [{id,label}]}`；学期 ID 为 `demo-` 开头的虚构值。
 - `GET /api/exams?semesterId=…&examBatch=…`：两项均必填，返回 `{demo: true, semesterId, examBatch, columns, rows}`；按所选组合解析对应考试表，不混用或回退。`rows: []` 只表示此组合没有考试；无效筛选、未知学期或读取失败分别由本地适配返回 400、404 或 502，不显示为空结果。
 - “已结束”按北京时间判断；页面显式标注虚构样例。联网构建及本地桥不带虚构考试数据，考试入口默认隐藏，不启用考试提醒。
+- 对虚构列表中时间或地点缺失的单条考试，可另存本机补充；填写时间时需提供日期和开始时分，结束时分可选，地点可单独填写。补充按离线学期、批次及唯一考试项隔离，可编辑或移除；不改原行、不上传、不参与提醒。尚未为真实账号启用本机补充。
 
 ## 3. 拟定路径的最小外壳
 
 以下路径只在等待脱敏页面样本后扩展字段，当前不实现学校请求：
 
 - `/api/exams`：计划必填 `semesterId` 和 `examBatch`，响应 `{semesterId,examBatch,columns,rows}`。`semesterId` 指用户选中的学年学期；`examBatch` 在应用层用 `final` 表示期末考试、`retake` 表示重修考试。两者独立，结果按选中的组合返回，不混用或默认回退到其他学期／批次。
-- 考试筛选有两处独立控件；真实浏览器仅观测到查询表单的请求结构，见 [教务只读端点证据](../docs/SCHOOL-ENDPOINTS.md)。课格的字段名、枚举值及课表的学期 ID 均不是考试请求所用数据的依据。尚未实现真实动态选项映射、教务请求或真实结果展示。
+- 考试筛选有两处独立控件；真实浏览器仅观测到查询表单的请求结构，见 [教务只读端点证据](../docs/SCHOOL-ENDPOINTS.md)。课格的字段名、枚举值及课表的学期 ID 均不是考试请求所用数据的依据；上游批次与返回行的考试类别是两个字段，可不同。尚未实现真实动态选项映射、教务请求或真实结果展示。
 - `/api/grades`：计划使用应用层 `semesterId`，响应 `{semesterId,columns,rows}`；与考试筛选及批次无关。
 - 考试离线解析仅接收已知内容框架的 HTML 文本，不处理登录或外层页面。两端以 `contract/golden/exams_synthetic.json` 对照：`pending` 为页面显示「时间未安排」，`scheduled` 有有效日期和时段，提供明确时点且考试结束时间已过才为 `finished`。`source_status` 保留页面状态文本（如「正常」），不是考试成绩或通过标记。不输出课程序号、座位和备注。
 - `/api/profile`、`/api/plan`：计划响应 `{sections:[{title,fields:[{label,value}]}]}`。

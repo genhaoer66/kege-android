@@ -60,6 +60,20 @@
 <p id="exam-result-message" class="exam-result-message"></p>
 <button id="exam-retry" type="button" class="secondary" hidden>重试</button>
 <ul id="exam-list" class="exam-list"></ul>
+<template id="exam-supplement-template"><form class="exam-supplement" id="exam-supplement-editor" aria-labelledby="exam-supplement-title" novalidate>
+<p>只保存在本机，不会修改教务安排。时间为北京时间。</p>
+<div class="exam-supplement-fields">
+<label>考试日期<input type="date" name="date"></label>
+<label>开始时间<input type="time" name="start"></label>
+<label>结束时间（可选）<input type="time" name="end"></label>
+<label class="exam-supplement-room">考试地点<input type="text" name="room" maxlength="100" autocomplete="off"></label>
+</div>
+<p class="exam-supplement-error" role="alert" hidden></p>
+<div class="exam-supplement-actions">
+<button type="submit" class="primary">保存补充</button>
+<button type="button" class="secondary" data-exam-cancel>取消</button>
+<button type="button" class="secondary" data-exam-clear hidden>移除补充</button>
+</div></form></template>
 </section>
 </main></div>
 <div id="settings-dialog" class="settings-dialog" hidden><div class="settings-scrim" data-close-settings></div><section id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1"><h2 id="settings-title">设置</h2><p>设置仅保存在本机；学校接口尚未提供学期列表时，只显示本机已经同步过的学期。</p><label for="semester-select">学期</label><select id="semester-select" name="semesterId" disabled><option value="">暂无本地学期记录</option></select><label for="semester-start">学期起始日（第 1 周周一）</label><input id="semester-start" name="semesterStart" type="date" disabled><p class="settings-hint">以校方调课通知为准，不要用空白周反推。</p><label for="campus-select">校区</label><select id="campus-select" name="campus" disabled><option value="south">南校区</option><option value="north">北校区</option></select><button id="reminder-settings" class="settings-secondary" type="button" hidden>课前提醒</button><p id="settings-error" role="alert" hidden></p><div class="settings-actions"><button id="settings-cancel" type="button">取消</button><button id="settings-save" type="button" disabled>保存</button></div></section></div>

@@ -44,3 +44,8 @@ test("accepts a real empty table and valid leap day, but not a missing table", (
   assert.equal(parseExamTable(source.replace("2031-04-08", "2032-02-29"))[0].date, "2032-02-29");
   assert.throws(() => parseExamTable(source.replace("2031-04-08", "2031-02-29")), ExamParseError);
 });
+
+test("source exam category stays independent from the selected batch", () => {
+  const mixed = source.replace("<td>期末考试</td>", "<td>重修考试</td>");
+  assert.deepEqual(parseExamTable(mixed).map(row => row.kind), ["重修考试", "期末考试", "期末考试"]);
+});
