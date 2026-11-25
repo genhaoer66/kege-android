@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 REMINDER = ROOT / "android/reminder/src/com/kege/snut"
 PERMISSIONS = {"android.permission." + name for name in (
-    "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED")}
+    "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM")}
 
 
 class ReminderTests(unittest.TestCase):
@@ -29,7 +29,11 @@ class ReminderTests(unittest.TestCase):
                     self.assertIsNotNone(receiver)
                     self.assertEqual(receiver.get(ANDROID + "exported"), "false")
                     filter_actions = {action.get(ANDROID + "name") for action in receiver.findall("intent-filter/action")}
-                    self.assertIn("android.intent.action.BOOT_COMPLETED", filter_actions)
+                    self.assertEqual(filter_actions, {
+                        "android.intent.action.TIME_SET",
+                        "android.intent.action.MY_PACKAGE_REPLACED",
+                        "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+                    })
                     self.assertNotIn("com.kege.snut.reminder.DUE", filter_actions)
                     activity, = [a for a in app.findall("activity") if a.get(ANDROID + "name", "").endswith("ReminderSettingsActivity")]
                     self.assertEqual(activity.get(ANDROID + "exported"), "false")
@@ -44,6 +48,8 @@ class ReminderTests(unittest.TestCase):
         self.assertIn("setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP", engine)
         self.assertIn("PendingIntent.FLAG_IMMUTABLE", engine)
         self.assertIn("VISIBILITY_SECRET", engine)
+        receiver = (REMINDER / "ReminderReceiver.java").read_text(encoding="utf-8")
+        self.assertNotIn("BOOT_COMPLETED", receiver)
         self.assertIn(".putExtra(EXTRA_AT, at)", engine)
         self.assertNotIn("HttpURLConnection", engine)
         self.assertNotIn("CredentialStore", engine)

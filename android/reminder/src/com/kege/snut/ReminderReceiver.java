@@ -9,7 +9,7 @@ public final class ReminderReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
         boolean due = ReminderEngine.ACTION_DUE.equals(action);
-        if (!due && !Intent.ACTION_BOOT_COMPLETED.equals(action) && !Intent.ACTION_TIME_CHANGED.equals(action) &&
+        if (!due && !Intent.ACTION_TIME_CHANGED.equals(action) &&
                 !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action) && !ReminderEngine.ACTION_EXACT_CHANGED.equals(action)) return;
         Context app = context.getApplicationContext();
         long at = due ? intent.getLongExtra(ReminderEngine.EXTRA_AT, 0) : 0;

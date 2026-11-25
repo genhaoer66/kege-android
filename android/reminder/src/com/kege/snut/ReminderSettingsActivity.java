@@ -49,8 +49,9 @@ public final class ReminderSettingsActivity extends Activity {
         add(content, title, 0);
         title.setAccessibilityHeading(true);
         TextView help = new TextView(this);
-        help.setText(ReminderEngine.isDemo(this) ? "仅使用虚构课表和南校区时刻，不联网。" :
-                "按本机课表和所选校区时刻提醒，不联网。请先确认学期起始日。");
+        help.setText((ReminderEngine.isDemo(this) ? "仅使用虚构课表和南校区时刻，不联网。" :
+                "按本机课表和所选校区时刻提醒，不联网。请先确认学期起始日。")
+                + "手机重启后，请打开一次课格以重新安排提醒。");
         add(content, help, 8);
         enabled = new Switch(this);
         enabled.setText("启用课前提醒");

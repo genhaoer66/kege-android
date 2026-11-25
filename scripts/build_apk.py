@@ -32,7 +32,7 @@ def verify_preview_boundary(aapt, apk, reminder_demo=False):
     expected = ["package: com.kege.snut.reminderdemo" if reminder_demo else "package: com.kege.snut"]
     if reminder_demo:
         expected += ["uses-permission: name='android.permission." + name + "'" for name in
-                     ("POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED")]
+                     ("POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM")]
     if sorted(declared.splitlines()) != sorted(expected):
         raise RuntimeError("Preview package or declared permissions do not match the offline build")
     with zipfile.ZipFile(apk) as bundle:

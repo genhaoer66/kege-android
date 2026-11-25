@@ -18,7 +18,7 @@ NETWORK_SOURCES = sorted((ROOT / "android/network/src").rglob("*.java")) + sorte
     (MOCK_APP / "src").rglob("*.java")
 ) + sorted((ROOT / "android/src").glob("com/kege/snut/CalendarShare*.java"))
 REMINDER_SOURCES = sorted((ROOT / "android/reminder/src").rglob("*.java"))
-REMINDER_PERMISSIONS = ("POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED")
+REMINDER_PERMISSIONS = ("POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM")
 NATIVE_SOURCES = [
     "crypto.js", "parse_timetable.js", "session.js", "api.js", "bridge.js",
     "android_store.js", "runtime.js", "bootstrap.js"
