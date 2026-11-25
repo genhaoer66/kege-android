@@ -28,6 +28,9 @@ class NetworkBuilderTests(unittest.TestCase):
         self.assertIn("data/exams.js", PREVIEW_ASSETS)
         self.assertIn("native/parse_exams.js", PREVIEW_ASSETS)
         self.assertNotIn("data/exams_preview.json", PREVIEW_ASSETS)
+        self.assertNotIn("exam_query_mock.js", NATIVE_SOURCES)
+        self.assertNotIn("native/exam_query_mock.js", PREVIEW_ASSETS)
+        self.assertNotIn("exam_query_mock", html)
         self.assertIn('src="/data/periods.js"', html)
         self.assertIn('src="/data/timetable.js"', html)
 

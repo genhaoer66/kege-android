@@ -18,7 +18,7 @@ function mapError(error) {
   if (!(error instanceof SessionError)) return failure(500, "LOCAL_IO", "本机请求处理失败");
   const status = {
     BAD_REQUEST: 400, RATE_LIMITED: 429, AUTH_REQUIRED: 401, AUTH_REJECTED: 401,
-    CAPTCHA_EXPIRED: 409, CAPTCHA_REJECTED: 409, CAPTCHA_LIMIT: 409,
+    ACCESS_DENIED: 403, CAPTCHA_EXPIRED: 409, CAPTCHA_REJECTED: 409, CAPTCHA_LIMIT: 409, EXAM_CONTEXT_CHANGED: 409,
     INVALID_UPSTREAM_DATA: 502, UPSTREAM_FAILED: 502, OFFLINE: 503, UPSTREAM_TIMEOUT: 504
   }[error.code] || 500;
   return failure(status, error.code, error.message);
@@ -31,6 +31,8 @@ class NativeApi {
     this.session = settings.session;
     this.store = settings.store || {};
     this.clearTransport = settings.clearTransport || null;
+    // 仅测试显式注入；常规运行时不提供考试同步实现。
+    this.examQuery = settings.examQuery || null;
     this.now = settings.now || function () { return new Date(); };
     this.semesterId = settings.semesterId;
     this.semesterStart = settings.semesterStart || null;
@@ -59,7 +61,11 @@ class NativeApi {
       if (route === "/api/timetable" && requestMethod === GET) return await this.timetable(requestedSemester, cachedOnly);
       if (route === "/api/settings" && requestMethod === GET) return response(200, await this.getSettings());
       if (route === "/api/settings" && requestMethod === POST) return response(200, await this.setSettings(requestBody));
-      const known = /^\/api\/(semesters|exams|grades|profile|plan|elect|evaluate|free_listen|exemption|todo)$/.test(route);
+      if (route === "/api/exams" || route === "/api/exams/options") {
+        if (this.examQuery && requestMethod === GET) return await this.exams(route, parsedPath.searchParams);
+        return failure(501, "not_implemented", "此接口当前未实现");
+      }
+      const known = /^\/api\/(semesters|grades|profile|plan|elect|evaluate|free_listen|exemption|todo)$/.test(route);
       if (known) return failure(501, "not_implemented", "此接口当前未实现");
       return failure(404, "NOT_FOUND", "接口不存在");
     } catch (error) {
@@ -67,7 +73,32 @@ class NativeApi {
     }
   }
 
+  async exams(route, params) {
+    if (!this.authenticated) return failure(401, "AUTH_REQUIRED", "请先登录后查询考试安排");
+    try {
+      const keys = Array.from(params.keys());
+      if (route === "/api/exams/options" && !keys.length) return response(200, await this.examQuery.options());
+      if (route === "/api/exams" && keys.length === 2 && keys.includes("semesterId") && keys.includes("examBatch") &&
+          params.get("semesterId") && params.get("examBatch")) {
+        return response(200, await this.examQuery.query(params.get("semesterId"), params.get("examBatch")));
+      }
+      return failure(400, "BAD_REQUEST", "考试查询参数不正确");
+    } catch (error) {
+      if (error instanceof SessionError && error.code === "AUTH_REQUIRED") {
+        this.authenticated = false;
+        this.examQuery.clear();
+      } else if (error instanceof SessionError && error.code === "RATE_LIMITED") {
+        this.examQuery.clear();
+      }
+      throw error;
+    }
+  }
+
   async login(body) {
+    if (this.examQuery) {
+      this.authenticated = false;
+      this.examQuery.clear();
+    }
     let result;
     let credentials = null;
     if (typeof body.challengeId === "string" && typeof body.captcha === "string") {
@@ -250,6 +281,10 @@ class NativeApi {
   }
 
   async logout() {
+    if (this.examQuery) {
+      this.authenticated = false;
+      this.examQuery.clear();
+    }
     try {
       if (typeof this.clearTransport !== "function" || typeof this.store.clear !== "function") {
         return failure(500, "LOCAL_IO", "本机凭据或会话清理未配置");
