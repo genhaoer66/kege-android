@@ -57,7 +57,7 @@ test("restore reuses a valid EAMS cookie before trying CAS or credentials", asyn
   const restored = await mock.session.restoreSession({username: "fixture-user", password: "fixture-password"});
   assert.deepEqual(restored, {authenticated: true, restoredBy: "cookie"});
   const result = await mock.session.timetable("fixture-term");
-  assert.equal(result.unit_count, 11);
+  assert.equal(result.unit_count, 10);
   assert.equal(mock.calls.filter((call) => call.url.includes("/authserver/login")).length, 0);
 });
 
@@ -66,7 +66,7 @@ test("restore uses silent SSO after EAMS cookie expires and before credentials",
   const restored = await mock.session.restoreSession({username: "fixture-user", password: "fixture-password"});
   assert.deepEqual(restored, {authenticated: true, restoredBy: "sso"});
   const result = await mock.session.timetable("fixture-term");
-  assert.equal(result.unit_count, 11);
+  assert.equal(result.unit_count, 10);
   assert.equal(mock.calls.filter((call) => call.method === "POST" && call.url.includes("/authserver/login")).length, 0);
   assert.ok(mock.calls.some((call) => call.url.includes("/ssoLogin.action?ticket=fixture-ticket")));
 });
@@ -76,7 +76,7 @@ test("restore falls back to saved credentials only after cookie and silent SSO f
   const restored = await mock.session.restoreSession({username: "fixture-user", password: "fixture-password"});
   assert.deepEqual(restored, {authenticated: true, restoredBy: "credentials"});
   const result = await mock.session.timetable("fixture-term");
-  assert.equal(result.unit_count, 11);
+  assert.equal(result.unit_count, 10);
   assert.equal(mock.calls.filter((call) => call.method === "POST" && call.url.includes("/authserver/login")).length, 1);
   const post = mock.calls.find((call) => call.method === "POST" && call.url.includes("/authserver/login"));
   assert.doesNotMatch(post.body, /fixture-password/);
@@ -115,7 +115,7 @@ test("NativeApi loads saved credentials for recovery and forwards a manual captc
       return {needCaptcha: true, restoredBy: "credentials", challengeId: "fixture-challenge", imageDataUrl: "data:image/png;base64,AA=="};
     },
     async submitCaptcha(id, value) { assert.equal(id, "fixture-challenge"); assert.equal(value, "2468"); return {authenticated: true}; },
-    async timetable() { return {unit_count: 11, courses: []}; },
+    async timetable() { return {unit_count: 10, courses: []}; },
     clearCredentials() {}
   };
   const api = new NativeApi({session, semesterId: "fixture-term", store: {

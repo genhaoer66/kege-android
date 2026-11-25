@@ -15,7 +15,21 @@ class PeriodsValidationTest(TestCase):
         self.assertEqual(list(self.data["campuses"]), ["south", "north"])
         self.assertEqual(self.data["campuses"]["south"]["scheduleRows"][-1]["seasonTimes"]["summer"]["end"], None)
         self.assertEqual(self.data["campuses"]["south"]["periods"][0]["start"], "08:00")
-        self.assertEqual(self.data["campuses"]["south"]["periods"][10]["status"], "pending_confirmation")
+        self.assertEqual(self.data["unitCount"], 10)
+        self.assertEqual(self.data["scheduleRowCount"], 11)
+        self.assertEqual(len(self.data["campuses"]["south"]["scheduleRows"]), 11)
+        self.assertEqual(len(self.data["campuses"]["south"]["periods"]), 10)
+        self.assertEqual(self.data["campuses"]["south"]["scheduleRows"][0]["category"], "daily_routine")
+        self.assertEqual(self.data["campuses"]["south"]["scheduleRows"][10]["category"], "daily_routine")
+
+    def test_rejects_source_row_count_and_category_mismatch(self):
+        self.data["scheduleRowCount"] = 10
+        with self.assertRaisesRegex(ValueError, "scheduleRowCount"):
+            validate_periods(self.data, self.unit_count)
+        self.data["scheduleRowCount"] = 11
+        self.data["campuses"]["south"]["scheduleRows"][10]["category"] = "teaching_big_period"
+        with self.assertRaisesRegex(ValueError, "类别"):
+            validate_periods(self.data, self.unit_count)
 
     def test_rejects_non_continuous_source_rows(self):
         self.data["campuses"]["south"]["scheduleRows"][0]["row"] = 2

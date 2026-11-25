@@ -6,7 +6,7 @@
 }(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   "use strict";
 
-  // 作息表的原图行包含起床、午休等非教学事件；查询必须只按五个大节映射教学节次。
+  // 原图行数与教学节次数分离；查询只按五个教学大节映射第 1-10 节。
   var nodeData = typeof module !== "undefined" && module.exports ? require("./periods.json") : null;
   var cachedData = nodeData;
   var pendingLoad = null;
@@ -15,9 +15,6 @@
     if (!data || !data.campuses || !Number.isInteger(unit) || unit < 0) return null;
     var schedule = data.campuses[campus];
     if (!schedule || !Array.isArray(schedule.bigPeriods) || unit >= data.unitCount) return null;
-    if (unit === 10 && data.unitCount === 11) {
-      return {unit: unit, section: unit + 1, label: "待用户确认", status: "pending_confirmation", start: null, end: null};
-    }
     var match = schedule.bigPeriods.find(function (period) { return period.units.indexOf(unit) !== -1; });
     if (!match) return null;
     var seasonKey = schedule.season === "夏季" ? "summer" : "winter";

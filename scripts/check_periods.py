@@ -8,6 +8,8 @@ PERIODS_PATH = ROOT / "web/data/periods.json"
 PREVIEW_PATH = ROOT / "contract/golden/preview.json"
 TIME_RE = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 EXPECTED_CAMPUSES = {"south": "南校区", "north": "北校区"}
+EXPECTED_SCHEDULE_ROW_COUNT = 11
+EXPECTED_DAILY_ROWS = {1, 2, 3, 6, 9, 11}
 EXPECTED_BIG_ROWS = {1: 4, 2: 5, 3: 7, 4: 8, 5: 10}
 EXPECTED_LABELS = {1: "第一大节", 2: "第二大节", 3: "第三大节", 4: "第四大节", 5: "第五大节"}
 
@@ -22,8 +24,10 @@ def minute_of_day(value):
 def validate_periods(data, timetable_unit_count):
     if not isinstance(data, dict) or data.get("unitCount") != timetable_unit_count:
         raise ValueError("作息节次数与课表 unit_count 不一致")
-    if not isinstance(timetable_unit_count, int) or timetable_unit_count <= 0:
-        raise ValueError("课表 unit_count 必须为正整数")
+    if not isinstance(timetable_unit_count, int) or timetable_unit_count != 10:
+        raise ValueError("课表 unit_count 必须为 10 个教学节次")
+    if data.get("scheduleRowCount") != EXPECTED_SCHEDULE_ROW_COUNT:
+        raise ValueError("scheduleRowCount 必须为 11，与教学节次数分离")
     campuses = data.get("campuses")
     if not isinstance(campuses, dict) or set(campuses) != set(EXPECTED_CAMPUSES):
         raise ValueError("必须且只能包含 south 与 north 两个校区")
@@ -34,8 +38,8 @@ def validate_periods(data, timetable_unit_count):
         if campus.get("name") != expected_name or campus.get("season") != expected_season or not campus.get("note"):
             raise ValueError("校区、季节或图中备注缺失：{}".format(key))
         rows = campus.get("scheduleRows")
-        if not isinstance(rows, list) or len(rows) != timetable_unit_count:
-            raise ValueError("作息表原图行与课表 unit_count 不一致：{}".format(key))
+        if not isinstance(rows, list) or len(rows) != EXPECTED_SCHEDULE_ROW_COUNT:
+            raise ValueError("作息表原图行必须为 11 行：{}".format(key))
 
         for season in ("summer", "winter"):
             previous_start = -1
@@ -50,7 +54,7 @@ def validate_periods(data, timetable_unit_count):
                     raise ValueError("原图夏冬时刻倒退或重叠：{}".format(key))
                 end_value = pair.get("end")
                 if end_value is None:
-                    if index != timetable_unit_count - 1 or row.get("kind") != "point" or row.get("label") != "熄灯":
+                    if index != EXPECTED_SCHEDULE_ROW_COUNT - 1 or row.get("kind") != "point" or row.get("label") != "熄灯":
                         raise ValueError("仅末行熄灯时点可没有结束时刻：{}".format(key))
                     previous_end = start
                 else:
@@ -63,6 +67,9 @@ def validate_periods(data, timetable_unit_count):
         for expected_row, row in enumerate(rows, 1):
             if row.get("row") != expected_row:
                 raise ValueError("作息表原图行号不连续：{}".format(key))
+            expected_category = "daily_routine" if expected_row in EXPECTED_DAILY_ROWS else "teaching_big_period"
+            if row.get("category") != expected_category:
+                raise ValueError("作息行日常/教学类别错误：{} row {}".format(key, expected_row))
         selected_season = "summer" if expected_season == "夏季" else "winter"
         big_periods = campus.get("bigPeriods")
         if not isinstance(big_periods, list) or len(big_periods) != 5:
@@ -82,11 +89,6 @@ def validate_periods(data, timetable_unit_count):
         for unit, period in enumerate(periods):
             if period.get("unit") != unit or period.get("section") != unit + 1:
                 raise ValueError("教学节次索引不连续：{}".format(key))
-            if unit == timetable_unit_count - 1:
-                if (period.get("status") != "pending_confirmation" or period.get("start") is not None or
-                        period.get("end") is not None):
-                    raise ValueError("第 11 节必须待用户确认且不含时刻：{}".format(key))
-                continue
             big = next(item for item in big_periods if unit in item["units"])
             selected = big["seasonTimes"][selected_season]
             if (period.get("majorSection") != big["bigPeriod"] or period.get("start") != selected["start"] or
@@ -99,7 +101,7 @@ def main():
     data = json.loads(PERIODS_PATH.read_text(encoding="utf-8"))
     timetable = json.loads(PREVIEW_PATH.read_text(encoding="utf-8"))
     validate_periods(data, timetable.get("unit_count"))
-    print("PASS periods data: 2 campuses, 5 big periods mapped to units 1-10, unit 11 pending, unitCount {}".format(
+    print("PASS periods data: 2 campuses, 11 source rows (including daily routine), 5 teaching big periods mapped to 10 units, unitCount {}".format(
         timetable["unit_count"]))
 
 

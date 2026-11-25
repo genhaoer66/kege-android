@@ -115,7 +115,7 @@ test("session client returns captcha challenge then fetches the full timetable",
   });
   assert.deepEqual(authFlow, ["GET login", "POST password", "GET login", "GET captcha", "POST captcha"]);
   const table = await client.timetable("sample-term");
-  assert.equal(table.unit_count, 11);
+  assert.equal(table.unit_count, 10);
   const request = fake.calls.find(function (item) { return item.url.includes("courseTableForStd!courseTable.action"); });
   assert.match(request.body, /startWeek=&/);
   assert.match(request.body, /ids=701/);

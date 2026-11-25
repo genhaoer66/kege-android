@@ -36,7 +36,7 @@
 
 ## T-04、T-45 与未覆盖范围
 
-- T-45 作息表已经按原图行/五个大节重构；第 1–2、3–4、5–6、7–8、9–10 节复用所属大节起止时刻，第 11 节为 `pending_confirmation` 且无时刻。仍待用户逐行书面确认，不能把当前转录当作最终校方数据。
+- T-45 分类范围已由用户确认：起床、早操、早餐及原图第 11 行熄灯属于日常作息，课程仅计算第 1–10 节。准确时刻仍待用户逐行核对；不得将分类确认等同于时刻确认或真实课程验收。
 - 用户本人先前报告 T-04 手动认证成功；既有 ADB 复查只看到空白登录表单，未读取输入、课表、Cookie 或日志，也未发请求，因此不作为新的成功证据。
 - T-02 实体机安装/验收、真实课表同步、生产 TLS/HTTP 风险处理、正式签名、多设备发布验收、小组件/提醒/后台任务仍未完成。
 - T-U1 仍需用户提供脱敏教务页面和参数样本；在此之前不猜测或实现学校查询接口。仓库已有提交，但完整历史 PII/供应链/独立安全审计仍未完成。
@@ -80,3 +80,11 @@ python scripts/build_apk.py --clean
 - `tests/test_bridge_local.py` 14 项通过；包括 Windows DPAPI 合成测试、本地 mock CAS/EAMS 客户端和快照、验证码、设置、访问口令测试。`tests/local_bridge_client.test.js` 4 项通过。
 - 完整 `python scripts/check_offline.py`：Python 59/59、Node 54/54，退出 0；`python scripts/check_source_untouched.py` 退出 0；`git diff --check` 无 whitespace error。
 - 没有运行 `python -m bridge.main`、未连接真实教务或学习通、未做真实设备扫码。二维码/手机端验收仍待用户；真实系统凭据与交互均不由 Codex执行。
+
+## 2026-11-25 T-45 课程范围修正复测
+
+- 原图 11 行作息与 10 个教学节次已分离；日常行不进入课程解析、课程展示或课程提醒数据。
+- `python scripts/check_offline.py`：PASS，Python 60/60、Node 54/54；脱敏真实样本不存在，按设计跳过样本对照。
+- `python scripts/check_source_untouched.py`：PASS，My class `1e6f890` 与 hangyuantong `2c3b7b1` 基线匹配。
+- `python scripts/check_privacy.py`：PASS，扫描当前树 134 个文件；未扫描 Git 历史，不能据此宣称 T-91 完成。
+- 作息时刻逐行核对仍待用户处理；未访问真实学校系统或使用真实凭据。

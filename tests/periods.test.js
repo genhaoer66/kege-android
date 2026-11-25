@@ -21,10 +21,12 @@ test("teaching units use the five big-period ranges, not source row numbers", as
   assert.equal(lookup.getPeriod("north", 5).end, "15:50");
   assert.equal(lookup.getPeriod("south", 8).start, "19:30");
   assert.equal(lookup.getPeriod("south", 9).end, "21:20");
-  assert.deepEqual(lookup.getPeriod("south", 10), {
-    unit: 10, section: 11, label: "待用户确认", status: "pending_confirmation", start: null, end: null
-  });
-  assert.equal((await getPeriod("south", 10)).status, "pending_confirmation");
+  assert.equal(lookup.getPeriod("south", 10), null);
+  assert.equal(await getPeriod("south", 10), null);
+  assert.equal(periods.unitCount, 10);
+  assert.equal(periods.scheduleRowCount, 11);
+  assert.equal(periods.campuses.south.scheduleRows[0].category, "daily_routine");
+  assert.equal(periods.campuses.south.scheduleRows[10].category, "daily_routine");
   assert.equal(lookup.getPeriod("south", -1), null);
   assert.equal(lookup.getPeriod("unknown", 1), null);
 });
@@ -46,6 +48,6 @@ test("browser query loads periods once from the local JSON asset", async functio
   const first = await context.KegePeriods.getPeriod("south", 0);
   const second = await context.KegePeriods.getPeriod("north", 10);
   assert.equal(first.start, "08:00");
-  assert.equal(second.status, "pending_confirmation");
+  assert.equal(second, null);
   assert.equal(calls, 1);
 });

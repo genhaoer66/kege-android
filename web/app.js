@@ -295,10 +295,13 @@
     return api("/api/timetable").then(receiveSnapshot, function () { showFatal(null); });
   }
   function start(data) {
-    if (!window.KegeApi && window.KegeTimetableData) window.KegeTimetableData.rememberSnapshot(window.localStorage, data);
     state.data = data;
-    state.data.courses = data.courses || [];
-    state.data.unit_count = data.unit_count || 11;
+    state.data.unit_count = Math.min(data.unit_count || 10, 10);
+    state.data.courses = (data.courses || []).map(function (course) {
+      course.units = (course.units || []).filter(function (unit) { return Number.isInteger(unit) && unit >= 0 && unit < state.data.unit_count; });
+      return course;
+    }).filter(function (course) { return course.units.length > 0; });
+    if (!window.KegeApi && window.KegeTimetableData) window.KegeTimetableData.rememberSnapshot(window.localStorage, state.data);
     state.originalSemesterStart = data.semester_start || null;
     state.settings = state.settings || {campus: "south", semesterStarts: {}, selectedSemesterId: null};
     state.semesters = state.semesters || [];
@@ -377,7 +380,6 @@
       if (window.KegePeriods && course.units.length) {
         window.KegePeriods.getPeriod(state.settings && state.settings.campus || "south", Math.min.apply(null, course.units)).then(function (period) {
           if (period && period.start) time.appendChild(node("span", null, period.start + "–" + period.end));
-          else if (period && period.status === "pending_confirmation") time.appendChild(node("span", null, "待用户确认作息时间"));
         });
       }
       var body = node("span", "course-body");
@@ -434,12 +436,6 @@
       if (window.KegePeriods && state.settings) {
         var campus = state.settings.campus || "south";
         window.KegePeriods.getPeriod(campus, unit).then(function (period) {
-          if (period && period.status === "pending_confirmation") {
-            rowhead.title = "第" + (unit + 1) + "节 · 待用户确认";
-            rowhead.setAttribute("aria-label", rowhead.title);
-            rowhead.appendChild(node("span", "unit-pending", "待确认"));
-            return;
-          }
           if (!period || !period.start) return;
           var label = "第" + (unit + 1) + "节 · " + period.label + " " + period.start + "–" + period.end;
           rowhead.title = label; rowhead.setAttribute("aria-label", label);

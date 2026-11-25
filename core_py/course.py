@@ -92,7 +92,7 @@ class Activity(object):
 class CourseTable(object):
     """一个学期的课表。"""
 
-    def __init__(self, semester_id=None, unit_count=11):
+    def __init__(self, semester_id=None, unit_count=10):
         self.semester_id = semester_id
         self.unit_count = unit_count
         self.activities = []
@@ -141,6 +141,7 @@ _TEACHERS_RE = re.compile(r'var\s+teachers\s*=\s*\[(.*?)\]\s*;', re.S)
 _TEACHER_NAME_RE = re.compile(r'name\s*:\s*"([^"]*)"')
 _INDEX_RE = re.compile(r'index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+)\s*;')
 _UNIT_COUNT_RE = re.compile(r'var\s+unitCount\s*=\s*(\d+)\s*;')
+MAX_TEACHING_UNITS = 10
 
 
 def _compress_ranges(numbers):
@@ -166,7 +167,8 @@ def parse_course_table(js):
     每块对应一次排课，块内包含教师名单、TaskActivity 定义和落格语句。
     """
     unit_match = _UNIT_COUNT_RE.search(js)
-    unit_count = int(unit_match.group(1)) if unit_match else 11
+    # Course parsing is limited to ten teaching units; routine schedule rows are not lesson units.
+    unit_count = min(int(unit_match.group(1)), MAX_TEACHING_UNITS) if unit_match else MAX_TEACHING_UNITS
 
     table = CourseTable(unit_count=unit_count)
 
@@ -209,7 +211,11 @@ def parse_course_table(js):
 
         by_day = {}
         for day_s, unit_s in cells:
-            by_day.setdefault(int(day_s), []).append(int(unit_s))
+            unit = int(unit_s)
+            if 0 <= unit < unit_count:
+                by_day.setdefault(int(day_s), []).append(unit)
+        if not by_day:
+            continue
 
         for day, units in by_day.items():
             table.add(

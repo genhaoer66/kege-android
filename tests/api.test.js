@@ -17,7 +17,7 @@ function fixtureSession() {
       if (captcha === "2468") return {authenticated: true};
       throw new SessionError("CAPTCHA_REJECTED", "验证码错误");
     },
-    async timetable() { return {unit_count: 11, courses: []}; }
+    async timetable() { return {unit_count: 10, courses: []}; }
   };
 }
 

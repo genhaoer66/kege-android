@@ -1,8 +1,12 @@
 (function () {
 "use strict";
 
+const MAX_TEACHING_UNITS = 10;
+
 function parseTimetable(source) {
-  const unitCount = /var\s+unitCount\s*=\s*(\d+)\s*;/.exec(source);
+  const declaredUnitCount = /var\s+unitCount\s*=\s*(\d+)\s*;/.exec(source);
+  // Source schedule rows include daily routine; only the first ten lesson units are courses.
+  const unitCount = declaredUnitCount ? Math.min(Number(declaredUnitCount[1]), MAX_TEACHING_UNITS) : MAX_TEACHING_UNITS;
   const records = new Map();
   // Read the timetable as text. Never evaluate the server response as code.
   source.split(/(?=var\s+teachers\s*=)/).forEach(function (block) {
@@ -26,8 +30,11 @@ function parseTimetable(source) {
     const indexPattern = /index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+)\s*;/g;
     while ((match = indexPattern.exec(block))) {
       const day = Number(match[1]);
-      if (!times.has(day)) times.set(day, []);
-      times.get(day).push(Number(match[2]));
+      const unit = Number(match[2]);
+      if (unit >= 0 && unit < unitCount) {
+        if (!times.has(day)) times.set(day, []);
+        times.get(day).push(unit);
+      }
     }
     times.forEach(function (units, day) {
       units.sort(function (a, b) { return a - b; });
@@ -44,7 +51,7 @@ function parseTimetable(source) {
       }
     });
   });
-  return {unit_count: unitCount ? Number(unitCount[1]) : 11, courses: Array.from(records.values())};
+  return {unit_count: unitCount, courses: Array.from(records.values())};
 }
 
 if (typeof module !== "undefined") module.exports = parseTimetable;

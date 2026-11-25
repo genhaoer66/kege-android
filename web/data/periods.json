@@ -1,5 +1,5 @@
 {
-  "unitCount": 11,
+  "unitCount": 10,
   "campuses": {
     "south": {
       "name": "南校区",
@@ -18,7 +18,8 @@
               "start": "06:20",
               "end": "06:40"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 2,
@@ -32,7 +33,8 @@
               "start": "06:40",
               "end": "07:00"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 3,
@@ -46,7 +48,8 @@
               "start": "07:00",
               "end": "07:40"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 4,
@@ -60,7 +63,8 @@
               "start": "08:00",
               "end": "09:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 5,
@@ -74,7 +78,8 @@
               "start": "10:10",
               "end": "12:00"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 6,
@@ -88,7 +93,8 @@
               "start": "12:00",
               "end": "13:40"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 7,
@@ -102,7 +108,8 @@
               "start": "14:00",
               "end": "15:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 8,
@@ -116,7 +123,8 @@
               "start": "16:00",
               "end": "17:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 9,
@@ -130,7 +138,8 @@
               "start": "18:00",
               "end": "19:00"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 10,
@@ -144,7 +153,8 @@
               "start": "19:00",
               "end": "20:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 11,
@@ -159,7 +169,8 @@
               "end": null
             }
           },
-          "kind": "point"
+          "kind": "point",
+          "category": "daily_routine"
         }
       ],
       "bigPeriods": [
@@ -442,25 +453,6 @@
             "winter": {
               "start": "19:00",
               "end": "20:50"
-            }
-          }
-        },
-        {
-          "unit": 10,
-          "section": 11,
-          "label": "待用户确认",
-          "status": "pending_confirmation",
-          "start": null,
-          "end": null,
-          "kind": "pending",
-          "seasonTimes": {
-            "summer": {
-              "start": null,
-              "end": null
-            },
-            "winter": {
-              "start": null,
-              "end": null
             }
           }
         }
@@ -483,7 +475,8 @@
               "start": "06:20",
               "end": "06:40"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 2,
@@ -497,7 +490,8 @@
               "start": "06:40",
               "end": "07:00"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 3,
@@ -511,7 +505,8 @@
               "start": "07:00",
               "end": "07:40"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 4,
@@ -525,7 +520,8 @@
               "start": "08:00",
               "end": "09:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 5,
@@ -539,7 +535,8 @@
               "start": "10:10",
               "end": "12:00"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 6,
@@ -553,7 +550,8 @@
               "start": "12:00",
               "end": "13:40"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 7,
@@ -567,7 +565,8 @@
               "start": "14:00",
               "end": "15:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 8,
@@ -581,7 +580,8 @@
               "start": "16:00",
               "end": "17:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 9,
@@ -595,7 +595,8 @@
               "start": "18:00",
               "end": "19:00"
             }
-          }
+          },
+          "category": "daily_routine"
         },
         {
           "row": 10,
@@ -609,7 +610,8 @@
               "start": "19:00",
               "end": "20:50"
             }
-          }
+          },
+          "category": "teaching_big_period"
         },
         {
           "row": 11,
@@ -624,7 +626,8 @@
               "end": null
             }
           },
-          "kind": "point"
+          "kind": "point",
+          "category": "daily_routine"
         }
       ],
       "bigPeriods": [
@@ -909,27 +912,9 @@
               "end": "20:50"
             }
           }
-        },
-        {
-          "unit": 10,
-          "section": 11,
-          "label": "待用户确认",
-          "status": "pending_confirmation",
-          "start": null,
-          "end": null,
-          "kind": "pending",
-          "seasonTimes": {
-            "summer": {
-              "start": null,
-              "end": null
-            },
-            "winter": {
-              "start": null,
-              "end": null
-            }
-          }
         }
       ]
     }
-  }
+  },
+  "scheduleRowCount": 11
 }

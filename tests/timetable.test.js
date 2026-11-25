@@ -25,10 +25,13 @@ test("week zero is excluded and disjoint records merge without shifting grid off
   assert.deepEqual(result.courses[0].weeks, [1, 3, 4]);
   assert.deepEqual(result.courses[0].units, [0, 1]);
   assert.deepEqual(result.courses.map(function (row) { return row.day; }), [0, 0, 2, 5]);
+  assert.equal(result.unit_count, 10);
+  assert.equal(result.courses.some(function (row) { return row.units.some(function (unit) { return unit >= 10; }); }), false);
+  assert.equal(result.courses.some(function (row) { return row.name.indexOf("\u4e0d\u5e94\u51fa\u73b0") !== -1; }), false);
 });
 
 test("unrecognized JavaScript remains inert", function () {
-  assert.deepEqual(parseTimetable("throw new Error('not executable');"), {unit_count: 11, courses: []});
+  assert.deepEqual(parseTimetable("throw new Error('not executable');"), {unit_count: 10, courses: []});
 });
 
 test("a week without regular lessons does not shift weeks or imply a calendar event", function () {

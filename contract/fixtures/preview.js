@@ -24,5 +24,5 @@ index = 5*unitCount+6;
 index = 5*unitCount+7;
 var teachers = [];
 var activity = new TaskActivity(actTeacherId.join(','), actTeacherName.join(','),
- "sample-d", "不应出现的课程"+periodInfo+"(D)", "", "", "10000");
+ "sample-d", "不应出现的课程"+periodInfo+"(D)", "", "", "01000");
 index = 6*unitCount+10;

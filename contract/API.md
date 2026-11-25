@@ -125,13 +125,14 @@ HTTP 状态为 501；不返回空数组冒充查询成功。
 `web/data/periods.json` 保存已提供图片的原图行、可核对的大节映射和对应教学节次投影，不请求学校系统；时刻逐行确认仍待用户完成：
 
 - `south` 为南校区，固定采用夏季；`north` 为北校区，固定采用冬季；两校区备注原样保留在 `note`。
-- `scheduleRows` 的 `row` 是图片行号，仅用于留存原图，**不是教学节次**；起床、早操、早餐、午餐/午休、晚餐、熄灯不参与教学节次映射。
+- `scheduleRowCount` 记录原图 11 行；`unitCount` 记录 10 个教学节次，两者分开计数。
+- `scheduleRows.row` 是原图行号，不是教学节次。起床、早操、早餐、午餐/午休、晚餐及第 11 行熄灯均标为 `daily_routine`，不参与课程计算或提醒；五个教学大节所在行标为 `teaching_big_period`。
 - `bigPeriods` 只有五个教学大节：大节 1 的 `units:[0,1]` 对应第 1–2 节，大节 2 对应第 3–4 节，大节 3 对应第 5–6 节，大节 4 对应第 7–8 节，大节 5 对应第 9–10 节；`units` 与课表字段一致，使用 0 基索引。
 - `periods` 是教学节次投影，含 0 基 `unit`、1 基展示 `section`、`majorSection`、选定季节 `start/end` 和原始双季 `seasonTimes`；前 10 节的时刻必须与所属大节一致。
 - `web/data/periods.js` 的 `getPeriod(campus, unit)` 接受与 `courses[].units` 一致的 0 基 `unit`，返回 `{unit,section,bigPeriod,label,start,end}`；同一大节的两节返回同一对大节起止时刻，不拆分、不推算。
-- `unitCount` 为 11 时，0 基 `unit:10`（第 11 节）返回 `status:"pending_confirmation"`、`label:"待用户确认"`、`start:null`、`end:null`；原图熄灯时点不映射成教学时刻。
+- `unitCount` 固定为 10。`getPeriod(campus, unit)` 对 0 基 `unit:0..9` 返回教学时刻；`unit:10`（第 11 节）和其他越界值返回 `null`。熄灯时点不作为课程时刻。
 
-校验命令为 `python scripts/check_periods.py`，检查原图行连续、夏冬时刻、五大节映射、映射时刻未被教学节次拆分，以及 `unitCount`。
+校验会独立检查 11 行原图及类别、`unitCount=10`、夏冬两季时刻和五个教学大节映射。
 
 ## 6. 课表前端约定（A3/A4/A6/A7）
 
