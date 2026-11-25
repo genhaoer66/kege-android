@@ -7,8 +7,8 @@
 ## 环境与构建产物
 
 - Windows；Python 3.8.6；Node.js 24.18.0；Temurin JDK 17.0.21；Android SDK Platform 34 / Build Tools 34.0.0。
-- Android Emulator `emulator-5558`，API 34；本批次只重建 APK，未重新进行模拟器/实体机交互验收。
-- 离线预览 APK：`dist/kege-preview.apk`，SHA-256 `008EDFF5375C12C38BD032D5C9E4F4243BC60F2FEA1D69492B23CE6D4E27278B`。
+- Android Emulator `emulator-5558`，API 34；本轮将离线预览安装到一台实体 Android 14 手机并完成 UI 冒烟，未改动模拟器。
+- 离线预览 APK：`dist/kege-preview.apk`，SHA-256 `8991A828CEE016F04163702DF9524D4FC66A9A24C3A9981E72104D72E6CA04BF`（2026-11-25 由最新源码重建）。
 - 网络 mock APK：`dist/kege-network.apk`，SHA-256 `540BDA348FF88AD44C4D0B6EA97C7F29727FB2B85403404EC6B191E0286870A8`。
 - 两个 APK 都是调试签名测试包；网络包只用于本机 mock/fixture，不用于真实账号或生产。构建输出含 Java deprecated API 和 ZIP header 警告，但构建器边界校验成功。
 
@@ -38,7 +38,7 @@
 
 - T-45 分类范围已由用户确认：起床、早操、早餐及原图第 11 行熄灯属于日常作息，课程仅计算第 1–10 节。准确时刻仍待用户逐行核对；不得将分类确认等同于时刻确认或真实课程验收。
 - 用户本人先前报告 T-04 手动认证成功；既有 ADB 复查只看到空白登录表单，未读取输入、课表、Cookie 或日志，也未发请求，因此不作为新的成功证据。
-- T-02 实体机安装/验收、真实课表同步、生产 TLS/HTTP 风险处理、正式签名、多设备发布验收、小组件/提醒/后台任务仍未完成。
+- T-02 实体机离线预览安装与 UI 冒烟已部分完成；完整离线/飞行模式验收仍未完成。真实课表同步、生产 TLS/HTTP 风险处理、正式签名、多设备发布验收、小组件/提醒/后台任务也未完成。
 - T-U1 仍需用户提供脱敏教务页面和参数样本；在此之前不猜测或实现学校查询接口。仓库已有提交，但完整历史 PII/供应链/独立安全审计仍未完成。
 
 ## 复现
@@ -88,3 +88,9 @@ python scripts/build_apk.py --clean
 - `python scripts/check_source_untouched.py`：PASS，My class `1e6f890` 与 hangyuantong `2c3b7b1` 基线匹配。
 - `python scripts/check_privacy.py`：PASS，扫描当前树 134 个文件；未扫描 Git 历史，不能据此宣称 T-91 完成。
 - 作息时刻逐行核对仍待用户处理；未访问真实学校系统或使用真实凭据。
+
+## 2026-11-25：T-02 实体 Android 离线预览冒烟测试
+
+- 最新离线预览 APK 重建和构建边界检查通过：包名 `com.kege.snut`、版本 `0.1.0-preview`、零权限、资源符合 allowlist；SHA-256 `8991A828CEE016F04163702DF9524D4FC66A9A24C3A9981E72104D72E6CA04BF`。ADB 从实体设备拉取已安装 APK 后，哈希与本地产物一致。
+- 实机交互：今日页、整周视图（教学第 1–10 节）、课程详情、横向滑动至周末/切换周、设置对话框取消、强制停止后冷启动均通过；前台活动为 `com.kege.snut/.MainActivity`，最近日志未发现应用 fatal exception。可见数据为明确标注的虚构离线样例。
+- 飞行模式未启用，未切换设备网络；没有进行真实登录或学校系统访问。此次只是 UI smoke，不代表完整 T-02 验收或发布验证。
