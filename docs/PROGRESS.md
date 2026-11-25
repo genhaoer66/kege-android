@@ -480,7 +480,7 @@ Baseline matches: hangyuantong 2c3b7b1
 
 ## 2026-11-25：T-47 真实课表只读探针（脚本与 mock）
 
-- 新增 `scripts/real_probe.py`：真实请求仅由显式 CLI 入口、从 `SNUT_USER` / `SNUT_PASS` 读取凭据；使用 core_py 登录和课表读取逻辑，限制 GET/限定只读 POST、间隔至少 3 秒、全程最多 8 次发送，关闭重试；限流立即中止，验证码输出固定提示，不做 OCR 或重试。
+- 新增 `scripts/real_probe.py`：真实请求仅由显式 CLI 入口、从 `SNUT_USER` / `SNUT_PASS` 读取凭据；使用 core_py 登录和课表读取逻辑，限制 GET/限定只读 POST、间隔至少 3 秒、全程最多 8 次发送，关闭重试；限流立即中止。初始提交遇验证码即停止；后续按交接要求补齐手动验证码流程，见下方复核记录。
 - 响应正文写入已由 `.gitignore` 忽略的 `samples/private/real/`；拒绝保存回显凭据的响应。脱敏命令生成 `contract/fixtures/real_sanitized.js` 与 Python golden，保留课程名及排课结构，替换教师/身份/内部标识；加入同样本 Python/Node 逐字段对照及离线缺样本跳过提示。
 - 真实探针、真实学校系统、真实凭据与真实课表均未运行或读取；仓库当前无真实脱敏样本，未生成上述 real_sanitized 产物。
 
@@ -507,3 +507,14 @@ Baseline matches: hangyuantong 2c3b7b1
 - T-U1：用户提供脱敏教务页面与对应参数样本；此前不猜接口。
 - F1：用户确认 `docs/CHAOXING.md` 中的登录流程后再实现只读查询。
 - T-93：用户自行保管发布签名密钥，并组织两位同学真机验收；密钥不交给 Codex。
+
+
+### T-47 手动验证码补全（2026-11-25）
+
+- 探针遇验证码时将图片写到 `samples/private/real/captcha.png`，在当前 PowerShell 提示用户手动输入；最多三次，每次失败重新获取登录页参数和图片，不使用 OCR。正确输入后才继续只读课表查询；退出/EOF、限流或请求总数达到 8 次都会停止。
+- 仅放行验证码图片 GET，以及限定字段的认证 POST（可选非空 `captcha`）；其他方法、主机和路径仍拒绝。验证码内容不进入日志或探针输出。
+- `python -m unittest discover -s tests -p test_real_probe.py -v`：18 项通过，覆盖手输成功、三次失败停止、图片路径、POST allowlist 与既有请求限速/上限/脱敏约束。
+- `python scripts/check_offline.py`：退出码 0；Python 45 项、Node 50 项通过；因没有脱敏真实样本而跳过真实样本对照。`python scripts/check_source_untouched.py`：退出码 0。
+- 尚未由用户运行真实探针；验证码、人机操作及脱敏后的结果仍待用户自行执行并复核。
+
+- 用户操作说明：在本机 PowerShell 按原有私密方式设置 `SNUT_USER` / `SNUT_PASS` 后运行 `python scripts/real_probe.py`。若提示验证码，打开命令显示的 `samples/private/real/captcha.png`，在终端提示处输入（不回显）；最多三次。结束后不要把账号、验证码、原始页面或私有目录内容贴给 Codex，只报告非敏感的结果状态。

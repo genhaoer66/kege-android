@@ -126,6 +126,27 @@ class RealProbeTest(unittest.TestCase):
                         "/courseTableForStd!courseTable.action", "POST", bad_form
                     ))
 
+    def test_auth_post_accepts_only_a_nonempty_manual_captcha_field(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0)
+            form = {
+                "username": "mock-user", "password": "mock-encrypted",
+                "_eventId": "submit", "cllt": "userNameLogin",
+                "dllt": "generalLogin", "lt": "mock-lt",
+                "execution": "mock-execution", "_encoded": "false",
+            }
+            def auth_request(fields):
+                return requests.Request(
+                    "POST", "https://authserver.snut.edu.cn/authserver/login",
+                    data=fields,
+                ).prepare()
+
+            adapter._assert_read_only(auth_request(dict(form, captcha="mock-code")))
+            with self.assertRaises(real_probe.ProbeSafetyError):
+                adapter._assert_read_only(auth_request(dict(form, captcha="")))
+            with self.assertRaises(real_probe.ProbeSafetyError):
+                adapter._assert_read_only(auth_request(dict(form, extra="x")))
+
     def test_adapter_does_not_follow_post_preserving_redirects(self):
         with tempfile.TemporaryDirectory() as temp:
             adapter = real_probe.ProbeAdapter(temp, min_interval=0)
@@ -152,22 +173,84 @@ class RealProbeTest(unittest.TestCase):
                 adapter.send(request)
             self.assertEqual(list(Path(temp).iterdir()), [])
 
-    def test_captcha_stops_before_login_post(self):
+    def test_manual_captcha_retries_at_most_three_times_and_never_logs_codes(self):
+        from core_py.auth import CaptchaRequired
+
         class FakeClient:
             def __init__(self):
-                self._has_captcha = False
-                self.submit_calls = 0
+                self._has_captcha = True
+                self.prepare_calls = 0
+                self.captcha_calls = []
+                self.codes = []
                 self.closed = False
                 self.session = self
 
             def prepare(self):
+                self.prepare_calls += 1
                 self._has_captcha = True
 
-            def submit(self):
-                self.submit_calls += 1
+            def fetch_captcha(self, save_path=None):
+                self.captcha_calls.append(Path(save_path))
+                Path(save_path).write_bytes(b"synthetic captcha image")
+                return b"synthetic captcha image"
+
+            def submit(self, captcha=""):
+                self.codes.append(captcha)
+                if len(self.codes) < 3:
+                    raise CaptchaRequired("synthetic rejected captcha")
 
             def close(self):
                 self.closed = True
+
+
+        client = FakeClient()
+        output = io.StringIO()
+        codes = ["mock-one", "mock-two", "mock-three"]
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.dict(os.environ, {"SNUT_USER": "mock-user", "SNUT_PASS": "mock-pass"}), \
+                patch.object(real_probe, "DEFAULT_RAW_DIR", Path(temp)), \
+                patch.object(real_probe, "_build_client", return_value=client), \
+                patch.object(real_probe, "_read_full_timetable"), \
+                patch.object(real_probe, "sanitize_saved_response"), \
+                patch.object(real_probe, "compare_sanitized_sample", return_value=True), \
+                patch("getpass.getpass", side_effect=codes), \
+                redirect_stdout(output):
+            result = real_probe.main([])
+            captcha_file_exists = (Path(temp) / "captcha.png").is_file()
+
+        self.assertEqual(result, 0)
+        self.assertEqual(client.codes, codes)
+        self.assertEqual(client.prepare_calls, 3)
+        self.assertEqual(len(client.captcha_calls), 3)
+        self.assertTrue(captcha_file_exists)
+        self.assertTrue(client.closed)
+        for code in codes:
+            self.assertNotIn(code, output.getvalue())
+
+    def test_manual_captcha_stops_after_three_rejections(self):
+        from core_py.auth import CaptchaRequired
+
+        class FakeClient:
+            _has_captcha = True
+
+            def __init__(self):
+                self.prepare_calls = 0
+                self.submit_calls = 0
+                self.session = self
+
+            def prepare(self):
+                self.prepare_calls += 1
+                self._has_captcha = True
+
+            def fetch_captcha(self, save_path=None):
+                Path(save_path).write_bytes(b"synthetic captcha image")
+
+            def submit(self, captcha=""):
+                self.submit_calls += 1
+                raise CaptchaRequired("synthetic rejection")
+
+            def close(self):
+                pass
 
         client = FakeClient()
         output = io.StringIO()
@@ -175,12 +258,34 @@ class RealProbeTest(unittest.TestCase):
                 patch.dict(os.environ, {"SNUT_USER": "mock-user", "SNUT_PASS": "mock-pass"}), \
                 patch.object(real_probe, "DEFAULT_RAW_DIR", Path(temp)), \
                 patch.object(real_probe, "_build_client", return_value=client), \
+                patch("getpass.getpass", side_effect=["mock-a", "mock-b", "mock-c"]), \
                 redirect_stdout(output):
             result = real_probe.main([])
+
         self.assertEqual(result, 3)
-        self.assertEqual(output.getvalue().strip(), "需要验证码")
-        self.assertEqual(client.submit_calls, 0)
-        self.assertTrue(client.closed)
+        self.assertIn("需要验证码", output.getvalue())
+        self.assertEqual(client.submit_calls, 3)
+        self.assertEqual(client.prepare_calls, 3)
+
+    def test_captcha_response_is_not_saved_twice_by_adapter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0)
+            request = requests.Request(
+                "GET", "https://authserver.snut.edu.cn/authserver/getCaptcha.htl"
+            ).prepare()
+            adapter._save_response(request, b"synthetic image", 1)
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_captcha_image_get_is_explicitly_allowlisted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp, min_interval=0)
+            request = requests.Request(
+                "GET", "https://authserver.snut.edu.cn/authserver/getCaptcha.htl"
+            ).prepare()
+            adapter._assert_read_only(request)
+            self.assertEqual(
+                adapter._response_kind(request.url), ("captcha", ".png")
+            )
 
     def test_sanitizer_keeps_timetable_structure_and_removes_identity_fields(self):
         source = '''var unitCount = 3;

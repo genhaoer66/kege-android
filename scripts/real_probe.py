@@ -7,6 +7,7 @@ bounded, responses are stored privately, and public fixtures are sanitized.
 import argparse
 import base64
 import contextlib
+import getpass
 import html
 import json
 import logging
@@ -89,6 +90,7 @@ class ProbeAdapter(ThrottledAdapter):
 
     _ALLOWED_GET_PATHS = {
         ("authserver.snut.edu.cn", "/authserver/login"),
+        ("authserver.snut.edu.cn", "/authserver/getCaptcha.htl"),
         ("jwgl.snut.edu.cn", "/eams/ssoLogin.action"),
         ("jwgl.snut.edu.cn", "/eams/courseTableForStd.action"),
     }
@@ -173,11 +175,13 @@ class ProbeAdapter(ThrottledAdapter):
                 "username", "password", "_eventId", "cllt", "dllt", "lt",
                 "execution", "_encoded",
             }
-            if (set(fields) == required and fields.get("username") and
+            allowed_fields = (required, required | {"captcha"})
+            if (set(fields) in allowed_fields and fields.get("username") and
                     fields.get("password") and fields.get("_eventId") == "submit" and
                     fields.get("cllt") == "userNameLogin" and
                     fields.get("dllt") == "generalLogin" and
-                    fields.get("_encoded") == "false"):
+                    fields.get("_encoded") == "false" and
+                    ("captcha" not in fields or fields["captcha"].strip())):
                 return
 
         if host == "jwgl.snut.edu.cn" and path == "/eams/courseTableForStd!courseTable.action":
@@ -209,6 +213,9 @@ class ProbeAdapter(ThrottledAdapter):
 
     def _save_response(self, request, payload, number):
         if any(marker in payload for marker in self._credential_markers()):
+            return
+        if urlsplit(request.url).path.endswith("/getCaptcha.htl"):
+            # LoginClient.fetch_captcha writes the image to the documented path.
             return
         name, extension = self._response_kind(request.url)
         target = self.raw_dir / (name + extension)
@@ -248,6 +255,8 @@ class ProbeAdapter(ThrottledAdapter):
             return "semester", ".js"
         if path.endswith("/login"):
             return "login", ".html"
+        if path.endswith("/getCaptcha.htl"):
+            return "captcha", ".png"
         return "response", ".bin"
 
 
@@ -277,6 +286,39 @@ def _build_client(username, password, raw_dir):
     client.session.trust_env = False
     client._probe_adapter = adapter
     return client
+
+
+def _manual_captcha_login(client, raw_dir, captcha_error_type, prepared=False,
+                          input_func=None):
+    """Allow up to three explicit user-entered CAPTCHA attempts; never use OCR."""
+    if input_func is None:
+        input_func = getpass.getpass
+
+    for attempt in range(1, 4):
+        if not prepared or attempt > 1:
+            client.prepare()
+        prepared = False
+
+        captcha_path = Path(raw_dir) / "captcha.png"
+        client.fetch_captcha(save_path=captcha_path)
+        print("验证码图片已保存：{}".format(captcha_path.resolve()))
+        try:
+            code = input_func("请输入验证码（第 {}/3 次，输入不回显）：".format(attempt))
+        except (EOFError, KeyboardInterrupt):
+            raise ProbeCaptchaRequired("manual captcha input stopped") from None
+
+        # Empty input consumes one bounded attempt without sending another login POST.
+        code = str(code).strip()
+        if not code:
+            continue
+        try:
+            client.submit(captcha=code)
+            return
+        except captcha_error_type:
+            if attempt == 3:
+                break
+
+    raise ProbeCaptchaRequired("manual captcha attempts exhausted")
 
 
 def _read_full_timetable(client):
@@ -514,10 +556,21 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
     try:
         with _quiet_logging():
             client = _build_client(username, password, raw_dir)
+            from core_py.auth import CaptchaRequired as CoreCaptchaRequired
+
             client.prepare()
             if getattr(client, "_has_captcha", False):
-                raise ProbeCaptchaRequired("captcha required")
-            client.submit()
+                _manual_captcha_login(
+                    client, raw_dir, CoreCaptchaRequired, prepared=True
+                )
+            else:
+                try:
+                    client.submit()
+                except CoreCaptchaRequired:
+                    # The server may demand a CAPTCHA only after the first submit.
+                    _manual_captcha_login(
+                        client, raw_dir, CoreCaptchaRequired, prepared=False
+                    )
             _read_full_timetable(client)
     except ProbeError:
         raise
@@ -582,9 +635,14 @@ def main(argv=None):
         return 2
 
     try:
-        result = run_probe(username, password)
+        result = run_probe(
+            username, password,
+            raw_dir=DEFAULT_RAW_DIR,
+            fixture_path=DEFAULT_FIXTURE,
+            golden_path=DEFAULT_GOLDEN,
+        )
     except ProbeCaptchaRequired:
-        print("\u9700\u8981\u9a8c\u8bc1\u7801")
+        print("需要验证码，已停止本轮")
         return 3
     except ProbeThrottle:
         print("\u68c0\u6d4b\u5230\u9650\u6d41\uff0c\u5df2\u505c\u6b62\u672c\u8f6e")

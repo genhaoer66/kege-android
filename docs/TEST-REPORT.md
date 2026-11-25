@@ -64,3 +64,9 @@ python scripts/build_apk.py --clean
 - `python scripts/check_offline.py`：退出码 0；Python 41 项通过、Node 50 项通过。此结果是当前环境的新复测，不抹去此前因缺少 `bs4` 的失败记录。
 - `python scripts/check_source_untouched.py`：退出码 0；两个只读项目的基线均匹配。
 - 当前无脱敏真实样本，仅跳过本地样本对照；未运行探针或连接真实学校系统。
+
+### T-47 手动验证码补全（2026-11-25）
+
+- 探针手动 CAPTCHA 定向测试：18 项通过（合成数据）。图片保存路径、认证 POST 的严格字段校验、三次人工输入上限与失败停止均有覆盖。未运行真实探针。
+- `python scripts/check_offline.py`：退出码 0；Python 45 项通过，Node 50 项通过；真实样本不存在时按设计跳过本地对照。
+- `python scripts/check_source_untouched.py`：退出码 0；My class 与 hangyuantong 基线匹配。
