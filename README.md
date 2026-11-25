@@ -70,3 +70,19 @@ python scripts/check_android_network_restore.py emulator-5558
 - 真实系统操作只由用户本人在专门的 T-04 探针中主动完成；agent/脚本不代登录、不读真实课表、不签到、不答题、不提交任何教务变更。
 - 正式签名密钥由用户自己生成并保管。测试 APK 的签名和测试证书不能用于生产。
 - 当前 EAMS 流程涉及 HTTP；安全限制与风险见 [SECURITY.md](SECURITY.md)。不得把现有网络原型视作已完成安全评审的发布软件。
+### T-80 本地桥（G1）使用说明
+
+本地桥提供同一份 Web 课表界面，服务与数据仅在运行它的电脑及可信局域网内。它不会默认连接学校；只有显式设置下列环境变量、启动服务并由用户在页面提交登录后，才按只读流程访问认证/课表：
+
+```powershell
+$env:KEGE_BRIDGE_AUTH_BASE = '<计划书确认的认证 base URL>'
+$env:KEGE_BRIDGE_EAMS_BASE = '<计划书确认的教务 base URL>'
+python -m pip install -r bridge/requirements.txt
+python -m bridge.main
+```
+
+终端打印的地址和二维码含一次性随机口令：仅在可信的同一 Wi-Fi/局域网扫码，不截图、不转发；停止进程后口令立即失效。二维码使用 URL fragment，服务端不会收到地址片段。不要在公共 Wi-Fi 或不可信网络使用：桥是本机 HTTP，口令与登录表单没有 TLS 保护，能监控该局域网流量的人可能截获它们。Android/浏览器需允许访问电脑的局域网地址；如防火墙阻止，应由用户手动确认规则，不要把服务暴露到公网。
+
+未授权的 API 请求一律拒绝。Windows 可在登录时勾选“记住账号密码”，凭据用当前 Windows 用户 DPAPI 加密，Cookie 只保存在进程内；其他系统不保存凭据，关闭服务后需重新登录。设置和课程快照保存在本机用户数据目录；退出登录会清除凭据、Cookie、快照与设置。日志不记录客户端 IP、请求参数、账号、口令、验证码、Cookie 或学校页面。
+
+本地桥仍未经过真实设备验收；T-80 当前只做代码与 mock/API 验证。真实教务请求应由用户在确认边界后自行操作，不属于 Codex 自动化测试。

@@ -39,7 +39,7 @@
 - T-45 作息表已经按原图行/五个大节重构；第 1–2、3–4、5–6、7–8、9–10 节复用所属大节起止时刻，第 11 节为 `pending_confirmation` 且无时刻。仍待用户逐行书面确认，不能把当前转录当作最终校方数据。
 - 用户本人先前报告 T-04 手动认证成功；既有 ADB 复查只看到空白登录表单，未读取输入、课表、Cookie 或日志，也未发请求，因此不作为新的成功证据。
 - T-02 实体机安装/验收、真实课表同步、生产 TLS/HTTP 风险处理、正式签名、多设备发布验收、小组件/提醒/后台任务仍未完成。
-- T-U1 仍需用户提供脱敏教务页面和参数样本；在此之前不猜测或实现学校查询接口。仓库无 Git commits，完整历史 PII/供应链/独立安全审计仍未完成。
+- T-U1 仍需用户提供脱敏教务页面和参数样本；在此之前不猜测或实现学校查询接口。仓库已有提交，但完整历史 PII/供应链/独立安全审计仍未完成。
 
 ## 复现
 
@@ -70,3 +70,13 @@ python scripts/build_apk.py --clean
 - 探针手动 CAPTCHA 定向测试：18 项通过（合成数据）。图片保存路径、认证 POST 的严格字段校验、三次人工输入上限与失败停止均有覆盖。未运行真实探针。
 - `python scripts/check_offline.py`：退出码 0；Python 45 项通过，Node 50 项通过；真实样本不存在时按设计跳过本地对照。
 - `python scripts/check_source_untouched.py`：退出码 0；My class 与 hangyuantong 基线匹配。
+
+## 2026-11-25：T-80/G1 局域网本地桥实现
+
+- 新增：Python `bridge/` 服务端/API/配置/transport/Storage 与共享前端 token 适配；登录和课表解析复用现有 `core_py`，无新增学校端点。
+- 访问控制：启动随机 256-bit Bearer；二维码 URL 口令位于 fragment 并在浏览器入口清除；所有 API 认证，无 CORS/访问日志，静态资源严格白名单。上游配置显式且只允许计划书固定 host/path，关闭代理与重试、最短 3 秒。
+- 凭据：用户明确勾选后 Windows 当前用户 DPAPI 加密，其他 OS 不保存；Cookie 只在进程内存。快照/设置留本机，退出清本机数据但不代表撤销服务器端会话。未读取或复用对话凭据。
+- 风险：按计划使用局域网 HTTP，口令与登录字段没有 TLS；同网段流量可能被观察。仅限可信局域网，不可公网暴露。未有独立渗透测试。
+- `tests/test_bridge_local.py` 14 项通过；包括 Windows DPAPI 合成测试、本地 mock CAS/EAMS 客户端和快照、验证码、设置、访问口令测试。`tests/local_bridge_client.test.js` 4 项通过。
+- 完整 `python scripts/check_offline.py`：Python 59/59、Node 54/54，退出 0；`python scripts/check_source_untouched.py` 退出 0；`git diff --check` 无 whitespace error。
+- 没有运行 `python -m bridge.main`、未连接真实教务或学习通、未做真实设备扫码。二维码/手机端验收仍待用户；真实系统凭据与交互均不由 Codex执行。

@@ -3,6 +3,7 @@ from contextlib import contextmanager, ExitStack
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 
@@ -109,20 +110,43 @@ class EamsHandler(BaseHTTPRequestHandler):
                   (("Set-Cookie", "EAMS=fixture-session; Path=/eams; HttpOnly"),))
             return
         if path == "/eams/courseTableForStd.action" and _cookie(self, "EAMS") == "fixture-session":
-            _send(self, 200, b'<script>bg.form.addInput(form,"ids","701");</script>')
+            if self.server.state.timetable_fixture:
+                page = (b'<script>var semesters:{y0:[{id:701,schoolYear:"2026-2027",name:"1"}]}; '
+                        b'bg.form.addInput(form,"ids","701");</script>')
+            else:
+                page = b'<script>bg.form.addInput(form,"ids","701");</script>'
+            _send(self, 200, page)
             return
         _send(self, 302, headers=(("Location", self.server.auth_login_url),))
 
+    def do_POST(self):
+        if (not self.server.state.timetable_fixture or
+                urlsplit(self.path).path != "/eams/courseTableForStd!courseTable.action" or
+                _cookie(self, "EAMS") != "fixture-session"):
+            _send(self, 404, b"fixture route not found", "text/plain; charset=utf-8")
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        form = parse_qs(self.rfile.read(length).decode("ascii"), keep_blank_values=True)
+        expected = {"ignoreHead": ["1"], "setting.kind": ["std"], "startWeek": [""],
+                    "semester.id": ["701"], "ids": ["701"]}
+        if form != expected:
+            _send(self, 400, b"unexpected fixture request", "text/plain; charset=utf-8")
+            return
+        fixture = Path(__file__).resolve().parents[2] / "contract" / "fixtures" / "preview.js"
+        _send(self, 200, fixture.read_bytes(), "application/javascript; charset=utf-8")
+
 
 @contextmanager
-def serve_auth(captcha_required=False):
-    state = type("State", (), {"captcha_required": captcha_required})()
+def serve_auth(captcha_required=False, timetable_fixture=False):
+    state = type("State", (), {"captcha_required": captcha_required,
+                                "timetable_fixture": timetable_fixture})()
     with ExitStack() as cleanup:
         # 两个地址都走本机回环，但主机名不同，保留生产代码按主机名
         # 区分 authserver 与 EAMS 的语义；localhost 不依赖外部 DNS。
         auth = cleanup.enter_context(FixtureServer(("127.0.0.1", 0), AuthHandler))
         eams = cleanup.enter_context(FixtureServer(("127.0.0.1", 0), EamsHandler))
         auth.state = state
+        eams.state = state
         eams.auth_login_url = "http://127.0.0.1:{}/authserver/login".format(auth.server_port)
         workers = []
         for server in (auth, eams):

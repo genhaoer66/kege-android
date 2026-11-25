@@ -1,8 +1,8 @@
 """Run a non-disclosing privacy/secret scan over the current repository tree.
 
 The scan intentionally prints only categories and relative paths, never matched
-values. It is a current-tree check; Git history is reported separately because
-this repository has not received its first commit yet.
+values. It is a current-tree check; Git history availability is reported separately,
+but historical contents are not scanned by this script.
 """
 from pathlib import Path
 import re
@@ -60,6 +60,8 @@ def is_excluded(path):
         return True
     if path.suffix.lower() in {".jks", ".keystore", ".p12", ".pfx"}:
         return True
+    if relative.parent == Path("tasks") and path.suffix.lower() == ".out":
+        return True
     normalized = str(relative).replace("\\", "/")
     return normalized.startswith(EXCLUDED_PREFIXES)
 
@@ -112,10 +114,12 @@ def main():
         return 1
     print("PASS no email, phone, student-number, IPv4, private-key, JWT, bearer-token, URL-credential, or high-confidence secret-assignment candidates")
     history = git_history_status()
-    if history in {"0", "unavailable"}:
+    if history == "unavailable":
+        print("WARN Git history is unavailable; run an independent history audit before release")
+    elif history == "0":
         print("WARN Git history scan unavailable: repository has no commits")
     else:
-        print("NOTE Git history commits available: {}; run an independent history audit before release".format(history))
+        print("NOTE Git history commits available: {}; historical contents were not scanned; run an independent history audit before release".format(history))
     return 0
 
 

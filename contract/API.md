@@ -30,13 +30,15 @@
 
 ### `GET /api/health`
 
+G1 HTTP 服务要求 `Authorization: Bearer <随机口令>`；缺少/错误口令返回 `403 BRIDGE_AUTH_REQUIRED`。健康检查也受保护。
+
 ```json
 {"ok": true, "mode": "local"}
 ```
 
 ### `POST /api/login`
 
-初次请求 `{username:string,password:string}`；验证码续交请求 `{challengeId:string,captcha:string}`。验证码由本人输入；成功为 `{needCaptcha:false,authenticated:true}`，挑战为 `{needCaptcha:true,challengeId,imageDataUrl}`。密码不会出现在响应或日志中。
+初次请求 `{username:string,password:string,remember?:boolean}`；`remember` 仅由 G1 Windows 页面在用户勾选时发送，凭据使用 DPAPI 保存；其它平台忽略且不持久化。验证码续交请求 `{challengeId:string,captcha:string}`。验证码由本人输入；成功为 `{needCaptcha:false,authenticated:true,credentialsSaved:boolean,credentialStorage:"dpapi"|"memory_only"}`，挑战为 `{needCaptcha:true,challengeId,imageDataUrl}`。密码不会出现在响应或日志中。
 
 ### `POST /api/logout`
 
@@ -138,3 +140,7 @@ HTTP 状态为 501；不返回空数组冒充查询成功。
 - `web/data/timetable.js` 的 `weekOf(date, semesterStart)` 使用 `floor((date-start)/7)+1`；第 1 周内日期仍为 1，下一周周一为 2，不对位图下标额外加 1。起始日必须是周一；起始日前日期返回 `null`。
 - 设置页允许保存每个本机已知学期的起始日，并明确提示“以校方调课通知为准，不要用空白周反推”。
 - 学期缓存键由 `semesterId` 编码生成；切换只能读取本机已有快照，未知学期不请求学校接口、不串用其他学期。无脱敏样本前，学期列表不调用或猜测学校接口。
+
+### G1 HTTP 接入
+
+本机桥把相同的 `{status,body}` 应用契约映射到同源 HTTP JSON。服务端只接受 `GET`、`POST` 和 `application/json`，所有 API 都必须提供启动时生成的 Bearer 口令；非 API 静态前端不需要此头。跨域访问不开放，未列出的写方法拒绝。访问口令由服务随机生成，不能作为浏览器持久化凭据。

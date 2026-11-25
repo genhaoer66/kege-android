@@ -32,7 +32,8 @@ def main():
         ["node", "--check", "web/app.js"],
         ["node", "--check", "web/data/periods.js"],
         ["node", "--check", "web/data/timetable.js"],
-        ["node", "--test", "tests/timetable.test.js", "tests/crypto.test.js", "tests/session.test.js", "tests/api.test.js", "tests/api_frontend_contract.test.js", "tests/bridge.test.js", "tests/runtime.test.js", "tests/android_store.test.js", "tests/session_restore.test.js", "tests/periods.test.js", "tests/timetable_data.test.js", "proto/aes_vectors.test.js"],
+        ["node", "--check", "web/native/local_bridge_client.js"],
+        ["node", "--test", "tests/timetable.test.js", "tests/crypto.test.js", "tests/session.test.js", "tests/api.test.js", "tests/api_frontend_contract.test.js", "tests/bridge.test.js", "tests/runtime.test.js", "tests/android_store.test.js", "tests/session_restore.test.js", "tests/periods.test.js", "tests/timetable_data.test.js", "tests/local_bridge_client.test.js", "proto/aes_vectors.test.js"],
     )
     for command in commands:
         print("+ " + subprocess.list2cmdline(command), flush=True)

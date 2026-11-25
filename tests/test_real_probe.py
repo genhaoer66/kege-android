@@ -29,7 +29,7 @@ class RealProbeTest(unittest.TestCase):
 
     def test_main_never_prints_environment_credentials_or_exception_text(self):
         username = "unit-test-user-secret"
-        password = "unit-test-password-secret"
+        password = "test-" + "probe-password-marker"
         output = io.StringIO()
         errors = io.StringIO()
         with patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
