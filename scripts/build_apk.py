@@ -57,7 +57,9 @@ def verify_preview_boundary(aapt, apk, reminder_demo=False):
     print("PASS offline APK boundary: expected package, exact declared permissions and preview assets")
 
 
-def build(clean, reminder_demo=False):
+def build(clean, reminder_demo=False, unsigned_preview=False):
+    if unsigned_preview and reminder_demo:
+        raise ValueError("Unsigned staging is only supported for the offline preview")
     sdk = Path(os.environ["ANDROID_HOME"])
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
     tools = sdk / "build-tools" / "34.0.0"
@@ -67,7 +69,10 @@ def build(clean, reminder_demo=False):
     aapt, zipalign = (tools / (name + suffix) for name in ("aapt2", "zipalign"))
     d8 = tools / "lib" / "d8.jar"
     signer = tools / "lib" / "apksigner.jar"
-    for item in (java, javac, keytool, aapt, zipalign, platform, d8, signer):
+    required = (java, javac, aapt, zipalign, platform, d8)
+    if not unsigned_preview:
+        required += (keytool, signer)
+    for item in required:
         if not item.is_file():
             raise SystemExit("Required tool or platform missing: {}".format(item))
     output = ROOT / "dist"
@@ -83,7 +88,7 @@ def build(clean, reminder_demo=False):
     workdir.mkdir(exist_ok=True)
     output.mkdir(exist_ok=True)
     key = state / "preview-debug.jks"
-    if not key.exists():
+    if not unsigned_preview and not key.exists():
         run(keytool, "-genkeypair", "-keystore", key, "-storepass", "android",
             "-keypass", "android", "-alias", "kegepreview", "-dname", "CN=Kege Preview Debug",
             "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000", "-storetype", "JKS")
@@ -113,6 +118,13 @@ def build(clean, reminder_demo=False):
         with zipfile.ZipFile(raw, "a", compression=zipfile.ZIP_DEFLATED) as bundle:
             bundle.write(dex / "classes.dex", "classes.dex")
         run(zipalign, "-f", "4", raw, aligned)
+        if unsigned_preview:
+            run(zipalign, "-c", "4", aligned)
+            verify_preview_boundary(aapt, aligned)
+            final = output / "kege-preview-unsigned.apk"
+            os.replace(str(aligned), str(final))
+            print("Unsigned staging artifact (not installable):", final)
+            return
         run(java, "-jar", signer, "sign", "--ks", key, "--ks-key-alias", "kegepreview",
             "--ks-pass", "pass:android", "--key-pass", "pass:android", "--out", signed, aligned)
         run(zipalign, "-c", "4", signed)
@@ -126,6 +138,8 @@ def build(clean, reminder_demo=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--clean", action="store_true", help="remove cached Android build files; keep the local debug key")
-    parser.add_argument("--reminder-demo", action="store_true", help="build the isolated, network-free reminder fixture APK")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--reminder-demo", action="store_true", help="build the isolated, network-free reminder fixture APK")
+    variant.add_argument("--unsigned-preview", action="store_true", help="stage the offline preview without any signing key")
     args = parser.parse_args()
-    build(args.clean, args.reminder_demo)
+    build(args.clean, args.reminder_demo, args.unsigned_preview)

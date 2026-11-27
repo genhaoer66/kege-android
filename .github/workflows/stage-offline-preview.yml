@@ -1,0 +1,38 @@
+name: Stage offline Android preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stage-preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build packages
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"'
+      - name: Build unsigned offline preview and record provenance
+        run: |
+          python3 scripts/build_apk.py --unsigned-preview
+          cd dist
+          sha256sum kege-preview-unsigned.apk > SHA256SUMS.txt
+          printf '%s\n' "$GITHUB_SHA" > SOURCE-COMMIT.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kege-offline-preview-unsigned-${{ github.sha }}
+          path: |
+            dist/kege-preview-unsigned.apk
+            dist/SHA256SUMS.txt
+            dist/SOURCE-COMMIT.txt
+          if-no-files-found: error
+          retention-days: 7

@@ -77,6 +77,7 @@ python scripts/check_android_network_restore.py emulator-5558
 - 权威范围/验收计划：[docs/plan/04-Android移植计划书.md](docs/plan/04-Android移植计划书.md)
 - 贡献规则：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 版本状态：[RELEASE-NOTES.md](RELEASE-NOTES.md)
+- 私有 GitHub 的构建、签名与分发：[docs/GITHUB-RELEASE.md](docs/GITHUB-RELEASE.md)
 
 ## 不可越过的边界
 
