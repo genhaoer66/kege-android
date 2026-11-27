@@ -316,7 +316,19 @@ class SessionClient {
       throw new SessionError("AUTH_REQUIRED", "课表会话已失效");
     }
     if (response.status !== 200) throw new SessionError("UPSTREAM_FAILED", "课表请求未成功");
-    return parseTimetable(raw);
+    // This parser also serves offline fixtures and returns [] on text it cannot
+    // recognise. Treat an empty result from the network as unverified until the
+    // school’s actual empty-table response has been independently identified.
+    const declaredUnits = /\bvar\s+unitCount\s*=\s*(\d+)\s*;/.exec(raw);
+    const units = declaredUnits ? Number(declaredUnits[1]) : 0;
+    if (!Number.isSafeInteger(units) || units < 1 || !/\bnew\s+TaskActivity\s*\(/.test(raw)) {
+      throw new SessionError("INVALID_UPSTREAM_DATA", "无法确认教务课表响应，未更新课表");
+    }
+    const timetable = parseTimetable(raw);
+    if (!timetable.courses.length) {
+      throw new SessionError("INVALID_UPSTREAM_DATA", "无法确认教务课表响应，未更新课表");
+    }
+    return timetable;
   }
 }
 
