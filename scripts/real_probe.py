@@ -66,11 +66,58 @@ class ProbeCourseFailure(ProbeError):
     """Timetable request or parsing failed without exposing response details."""
 
 
+NETWORK_KINDS = {
+    "tls": "TLS 连接失败", "timeout": "请求超时", "redirect": "跳转次数超限",
+    "connection": "连接失败或中断", "response": "响应传输异常", "other": "其他网络异常",
+}
+NETWORK_STEPS = {
+    "login_page": "认证页面", "login_post": "提交认证表单", "captcha": "获取验证码图片",
+    "handoff": "教务会话跳转", "course": "请求课表数据", "unknown": "未定位到具体请求",
+}
+
+
+def _network_kind(error):
+    for error_type, kind in (
+        (requests.exceptions.SSLError, "tls"),
+        (requests.exceptions.Timeout, "timeout"),
+        (requests.exceptions.TooManyRedirects, "redirect"),
+        (requests.exceptions.ChunkedEncodingError, "response"),
+        (requests.exceptions.ContentDecodingError, "response"),
+        (requests.exceptions.ConnectionError, "connection"),
+    ):
+        if isinstance(error, error_type):
+            return kind
+    return "other"
+
+
+def _network_step(request):
+    if request is None:
+        return "unknown"
+    try:
+        target = urlsplit(request.url or "")
+    except (TypeError, ValueError):
+        return "unknown"
+    # 只返回预定义标签，不显示 URL、查询参数或请求体。
+    if target.hostname == urlsplit(AUTH_BASE).hostname:
+        if target.path.endswith("/getCaptcha.htl"):
+            return "captcha"
+        if target.path.endswith("/login"):
+            return "login_post" if request.method == "POST" else "login_page"
+    elif target.hostname == urlsplit(EAMS_BASE).hostname:
+        if target.path.endswith("/ssoLogin.action"):
+            return "handoff"
+        if target.path.endswith(("/courseTableForStd.action", "/courseTableForStd!courseTable.action", "/dataQuery.action")):
+            return "course"
+    return "unknown"
+
+
 class ProbeNetworkFailure(ProbeError):
     """A bounded probe request failed; stage is a safe local category."""
 
-    def __init__(self, stage):
+    def __init__(self, stage, kind="other", step="unknown"):
         self.stage = stage if stage in ("login", "timetable") else "login"
+        self.kind = kind if kind in NETWORK_KINDS else "other"
+        self.step = step if step in NETWORK_STEPS else "unknown"
         super(ProbeNetworkFailure, self).__init__(self.stage)
 
 
@@ -178,6 +225,8 @@ class ProbeAdapter(ThrottledAdapter):
                 if (request.method or "").upper() == "POST" and response.status_code in (307, 308):
                     raise ProbeSafetyError("post_redirect")
                 return response
+            except requests.RequestException as exc:
+                raise ProbeNetworkFailure("login", _network_kind(exc), _network_step(request)) from None
             finally:
                 self._last_probe_at = time.monotonic()
 
@@ -619,7 +668,7 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
                     )
             stage = "timetable"
             _read_full_timetable(client)
-    except ProbeSafetyError as exc:
+    except (ProbeSafetyError, ProbeNetworkFailure) as exc:
         exc.stage = stage
         raise
     except ProbeError:
@@ -639,7 +688,7 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
         if isinstance(exc, CourseError):
             raise ProbeCourseFailure("course query failed") from None
         if isinstance(exc, requests.RequestException):
-            raise ProbeNetworkFailure(stage) from None
+            raise ProbeNetworkFailure(stage, _network_kind(exc), _network_step(exc.request)) from None
         raise ProbeStageFailure(stage) from None
     finally:
         if client is not None:
@@ -714,7 +763,9 @@ def main(argv=None):
         return 6
     except ProbeNetworkFailure as exc:
         label = "课表读取" if exc.stage == "timetable" else "认证"
-        print("{}阶段网络请求失败；本轮已停止，未自动重试".format(label))
+        print("{}阶段网络请求失败（{}：{}）；本轮已停止，未自动重试".format(
+            label, NETWORK_STEPS[exc.step], NETWORK_KINDS[exc.kind]
+        ))
         return 7
     except ProbeCourseFailure:
         print("课表读取阶段未完成；服务端响应或本地解析失败，细节已隐藏")

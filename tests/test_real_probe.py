@@ -110,6 +110,34 @@ class RealProbeTest(unittest.TestCase):
         self.assertNotIn(username, output.getvalue())
         self.assertNotIn(password, output.getvalue())
 
+    def test_network_diagnostic_identifies_transport_and_redirect_hop_without_echo(self):
+        form = {"username": "fixture-name", "password": "fixture-pass", "_eventId": "submit",
+                "cllt": "userNameLogin", "dllt": "generalLogin", "lt": "fixture-lt",
+                "execution": "fixture-execution", "_encoded": "false", "captcha": "fixture-code"}
+        for method, url, body, error, step, kind in (
+            ("POST", real_probe.AUTH_BASE + "/login", form,
+             requests.exceptions.SSLError, "提交认证表单", "TLS 连接失败"),
+            ("GET", real_probe.EAMS_BASE + "/ssoLogin.action?ticket=fixture-ticket", None,
+             requests.exceptions.ConnectTimeout, "教务会话跳转", "请求超时"),
+            ("GET", real_probe.EAMS_BASE + "/courseTableForStd.action", None,
+             requests.exceptions.ConnectionError, "请求课表数据", "连接失败或中断"),
+        ):
+            with self.subTest(method=method, step=step), tempfile.TemporaryDirectory() as temp:
+                request = requests.Request(method, url, data=body).prepare()
+                adapter = real_probe.ProbeAdapter(temp)
+                with patch("requests.adapters.HTTPAdapter.send", side_effect=error("fixture-sensitive-detail")) as send:
+                    with self.assertRaises(real_probe.ProbeNetworkFailure) as failure:
+                        adapter.send(request)
+                    send.assert_called_once()
+                self.assertEqual(list(Path(temp).iterdir()), [])
+                with patch.dict(os.environ, {"SNUT_USER": "fixture-name", "SNUT_PASS": "fixture-pass"}), \
+                        patch.object(real_probe, "run_probe", side_effect=failure.exception), \
+                        redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(real_probe.main([]), 7)
+                self.assertIn(step + "：" + kind, output.getvalue())
+                for private in (url, "fixture-", "Traceback"):
+                    self.assertNotIn(private, output.getvalue())
+
     def test_main_reports_safe_boundary_reason_without_route_or_exception_text(self):
         output = io.StringIO()
         with patch.dict(os.environ, {"SNUT_USER": "synthetic-user", "SNUT_PASS": "synthetic-pass"}), \
