@@ -126,11 +126,11 @@
     };
   }
 
-  function createView($, node, request, onToggle, getStorage) {
-    var page = $("exam-page"), entry = $("exam-entry"), term = $("exam-term"), batch = $("exam-batch"),
+  function createView($, node, request, getStorage) {
+    var term = $("exam-term"), batch = $("exam-batch"),
       output = $("exam-output"), message = $("exam-result-message"), list = $("exam-list"),
       retry = $("exam-retry"), filters = $("exam-filters"), status = $("exam-status");
-    var query, enabled = false, catalogReady = false, latestResult = null, editor = null;
+    var query, catalogReady = false, latestResult = null, editor = null;
     var supplements = createSupplementStore(getStorage), triggers = new Map();
     function closeEditor(focus) {
       if (!editor) return false;
@@ -269,29 +269,6 @@
             Array.isArray(body.rows) && body.rows.every(function (row) { return row && has(STATUS, row.status); });
         });
     }
-    function setOpen(open) {
-      page.hidden = !open;
-      entry.hidden = !enabled || open;
-      $("course-layout").hidden = open;
-      $("footer").hidden = open;
-      onToggle();
-    }
-    function close(focus) {
-      if (page.hidden) return false;
-      query.cancel();
-      closeEditor(false);
-      setOpen(false);
-      if (focus) entry.focus();
-      return true;
-    }
-    entry.addEventListener("click", function () {
-      if (entry.hidden || !page.hidden) return;
-      setOpen(true);
-      window.scrollTo(0, 0);
-      $("exam-title").focus({preventScroll: true});
-      refresh();
-    });
-    $("exam-back").addEventListener("click", function () { close(true); });
     term.addEventListener("change", refresh);
     batch.addEventListener("change", refresh);
     retry.addEventListener("click", function () {
@@ -299,13 +276,9 @@
       refresh();
     });
     return {
-      close: close,
-      closeEditor: closeEditor,
-      sync: function (available) {
-        enabled = available;
-        if (!enabled) close(false);
-        entry.hidden = !available || !page.hidden;
-      }
+      enter: refresh,
+      leave: function () { query.cancel(); closeEditor(false); },
+      closeEditor: closeEditor
     };
   }
   var service = {createPreviewQuery: createPreviewQuery, createLatestQuery: createLatestQuery, createView: createView,

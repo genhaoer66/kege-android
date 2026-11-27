@@ -23,10 +23,10 @@
     if (!TERMS.includes(term)) throw new RangeError("Unknown preview term");
     return rows.filter(function (row) { return row.semester === term; });
   }
-  function createView($, node, load, onToggle) {
-    var entry = $("grade-entry"), page = $("grade-page"), term = $("grade-term"),
+  function createView($, node, load) {
+    var page = $("grade-page"), term = $("grade-term"),
       list = $("grade-list"), retry = $("grade-retry"), status = $("grade-status"), title = $("grade-title");
-    var enabled = false, ticket = 0, rows = null, returnScroll = 0;
+    var ticket = 0, rows = null;
     TERMS.forEach(function (key) {
       var option = node("option", null, termLabel(key));
       option.value = key;
@@ -70,39 +70,9 @@
         retry.hidden = false;
       });
     }
-    function setOpen(open) {
-      page.hidden = !open;
-      entry.hidden = !enabled || open;
-      $("course-layout").hidden = open;
-      $("footer").hidden = open;
-      onToggle();
-    }
-    function close(focus) {
-      if (page.hidden) return false;
-      ++ticket;
-      setOpen(false);
-      if (focus) {
-        window.scrollTo(0, returnScroll);
-        entry.focus({preventScroll: true});
-      }
-      return true;
-    }
-    entry.addEventListener("click", function () {
-      if (entry.hidden || !page.hidden || !$("exam-page").hidden) return;
-      returnScroll = window.scrollY;
-      setOpen(true);
-      window.scrollTo(0, 0);
-      title.focus({preventScroll: true});
-      refresh();
-    });
-    $("grade-back").addEventListener("click", function () { close(true); });
     term.addEventListener("change", function () { if (rows && TERMS.includes(term.value)) showRows(); });
     retry.addEventListener("click", function () { title.focus({preventScroll: true}); refresh(); });
-    return {close: close, sync: function (available) {
-      enabled = available;
-      if (!enabled) close(false);
-      entry.hidden = !enabled || !page.hidden;
-    }};
+    return {enter: refresh, leave: function () { ++ticket; }};
   }
   var service = {createPreviewLoader: createPreviewLoader, rowsForTerm: rowsForTerm, createView: createView};
   if (typeof module !== "undefined") module.exports = service;

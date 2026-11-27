@@ -3,7 +3,7 @@
   var VIEW_KEY = "snut.view";
   var examView = null, gradeView = null;
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-  var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, settingsTrigger: null, settings: null, semesters: [], originalSemesterStart: null};
+  var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, section: "course", courseScroll: 0, settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null};
   var POEMS = [
     ["白日依山尽，黄河入海流。", "王之涣《登鹳雀楼》"],
     ["欲穷千里目，更上一层楼。", "王之涣《登鹳雀楼》"],
@@ -325,8 +325,8 @@
     try { handleSnapshot(result); } catch (error) { showPageError(error); }
   }
   function boot() {
-    if (examView) examView.sync(false);
-    if (gradeView) gradeView.sync(false);
+    showSection("course", false);
+    $("exam-entry").hidden = $("grade-entry").hidden = true;
     state.data = null; setPage("boot");
     return api("/api/timetable").then(receiveSnapshot, function () { showFatal(null); });
   }
@@ -350,8 +350,10 @@
     state.view = readStored(VIEW_KEY, "today") === "week" ? "week" : "today";
     var poem = POEMS[Math.floor(Math.random() * POEMS.length)];
     $("poem").textContent = "今日一句：" + poem[0] + " —— " + poem[1];
-    if (examView) examView.sync(data.demo === true && !window.KegeApi);
-    if (gradeView) gradeView.sync(data.demo === true && !window.KegeApi);
+    var preview = data.demo === true && !window.KegeApi;
+    $("exam-entry").hidden = !preview || !examView;
+    $("grade-entry").hidden = !preview || !gradeView;
+    if ($(state.section + "-entry").hidden) showSection("course", false);
     setPage("app"); render();
     Promise.all([api("/api/settings", null, "GET"), api("/api/semesters", null, "GET")]).then(function (results) {
       if (state.data !== data || results[0].status !== 200 || results[1].status !== 200) return;
@@ -533,11 +535,6 @@
 
   function renderFooter() {
     var footer = $("footer"); footer.textContent = "";
-    var settingsButton = node("button", "settings-button", "设置");
-    settingsButton.type = "button";
-    settingsButton.setAttribute("aria-haspopup", "dialog");
-    settingsButton.addEventListener("click", function () { openSettings(settingsButton); });
-    footer.appendChild(settingsButton);
     var calendarButton = node("button", "calendar-export-button", "导出日历 (.ics)");
     calendarButton.type = "button";
     calendarButton.addEventListener("click", function () { exportCalendar(calendarButton); });
@@ -566,8 +563,8 @@
     });
     footer.appendChild(logout);
   }
-  function openSettings(trigger) {
-    state.settingsTrigger = trigger;
+  function openSettings() {
+    var request = ++state.settingsRequest;
     var profile = $("profile-preview");
     if (profile) profile.open = false;
     $("settings-error").hidden = true;
@@ -576,10 +573,8 @@
     $("semester-select").disabled = true;
     $("semester-start").disabled = true;
     $("settings-save").disabled = true;
-    $("settings-dialog").hidden = false;
-    $("app").inert = true;
-    $("settings-cancel").focus();
     Promise.all([api("/api/settings", null, "GET"), api("/api/semesters", null, "GET")]).then(function (results) {
+      if (request !== state.settingsRequest) return;
       var result = results[0], semesterResult = results[1];
       if (result.status !== 200 || !result.body || ["south", "north"].indexOf(result.body.campus) < 0 || semesterResult.status !== 200) {
         throw new Error(result.body && result.body.error || "设置读取失败");
@@ -604,20 +599,40 @@
       $("campus-select").disabled = false;
       $("settings-save").disabled = false;
     }).catch(function (error) {
+      if (request !== state.settingsRequest) return;
       var message = error && error.message || "设置读取失败，请稍后重试";
       $("settings-error").textContent = message;
       $("settings-error").hidden = false;
     });
   }
-  function closeSettings() {
-    if ($("settings-dialog").hidden) return;
-    $("settings-dialog").hidden = true;
-    $("app").inert = false;
-    if (state.settingsTrigger) state.settingsTrigger.focus();
-    state.settingsTrigger = null;
+  var sections = {course: "course-layout", exam: "exam-page", grade: "grade-page", settings: "settings-page"};
+  function showSection(section, focus) {
+    if (state.section === section || $(section + "-entry").hidden) return false;
+    if (state.section === "course") state.courseScroll = window.scrollY;
+    if (state.section === "exam") examView.leave();
+    if (state.section === "grade") gradeView.leave();
+    if (state.section === "settings") ++state.settingsRequest;
+    state.section = section;
+    Object.keys(sections).forEach(function (name) {
+      $(sections[name]).hidden = name !== section;
+      var button = $(name + "-entry");
+      if (name === section) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    $("footer").hidden = section !== "course";
+    renderTabs();
+    if (focus) {
+      window.scrollTo(0, section === "course" ? state.courseScroll : 0);
+      $(section === "course" ? "course-entry" : section + "-title").focus({preventScroll: true});
+    }
+    if (section === "exam") examView.enter();
+    if (section === "grade") gradeView.enter();
+    if (section === "settings") openSettings();
+    return true;
   }
   function saveSettings() {
     var button = $("settings-save");
+    var request = state.settingsRequest;
     button.disabled = true;
     var starts = Object.assign({}, state.settings && state.settings.semesterStarts || {});
     var semesterId = $("semester-select").disabled ? null : $("semester-select").value;
@@ -626,6 +641,7 @@
     else delete starts[key];
     api("/api/settings", {campus: $("campus-select").value, semesterStarts: starts, selectedSemesterId: semesterId}, "POST").then(function (result) {
       if (result.status !== 200) {
+        if (request !== state.settingsRequest) return;
         var error = $("settings-error");
         error.textContent = result.body && result.body.error || "校区设置保存失败";
         error.hidden = false;
@@ -633,13 +649,14 @@
         return;
       }
       state.settings = result.body;
-      closeSettings();
+      if (request === state.settingsRequest) showSection("course", true);
       if (semesterId && semesterId !== currentSemesterKey()) {
         api("/api/timetable?semesterId=" + encodeURIComponent(semesterId) + "&cached=1", null, "GET").then(function (table) {
           if (table.status === 200) start(table.body);
         });
       } else { updateSemesterStart(); render(); }
     }).catch(function () {
+      if (request !== state.settingsRequest) return;
       var error = $("settings-error");
       error.textContent = "设置保存失败，请稍后重试";
       error.hidden = false;
@@ -648,8 +665,7 @@
   }
   function renderTabs() {
     var desktop = window.matchMedia("(min-width: 1024px)").matches;
-    var detail = !$("exam-page").hidden || !$("grade-page").hidden;
-    $("app").classList.toggle("detail-open", detail);
+    var detail = state.section !== "course";
     $("view-tabs").hidden = desktop || detail;
     ["today", "week"].forEach(function (view) {
       var selected = state.view === view;
@@ -708,14 +724,15 @@
   }
   function bindEvents() {
     window.closeCourseDetails = function () {
-      if (!$("settings-dialog").hidden) { closeSettings(); return true; }
       if (!$("logout-dialog").hidden) {
         $("logout-dialog").hidden = true; $("app").inert = false;
         if (state.logoutTrigger) state.logoutTrigger.focus();
         return true;
       }
-      if ($("sheet").hidden) return !!((gradeView && gradeView.close(true)) ||
-        (examView && (examView.closeEditor(true) || examView.close(true))));
+      if ($("sheet").hidden) {
+        if (state.section === "exam" && examView.closeEditor(true)) return true;
+        return showSection("course", true);
+      }
       closeSheet();
       return true;
     };
@@ -732,14 +749,14 @@
         }
       });
     });
-    $("settings-cancel").addEventListener("click", closeSettings);
+    Object.keys(sections).forEach(function (section) {
+      $(section + "-entry").addEventListener("click", function () { showSection(section, true); });
+    });
+    $("settings-cancel").addEventListener("click", function () { showSection("course", true); });
     $("settings-save").addEventListener("click", saveSettings);
     $("semester-select").addEventListener("change", function () {
       var key = $("semester-select").value;
       $("semester-start").value = (state.settings && state.settings.semesterStarts || {})[key] || "";
-    });
-    $("settings-dialog").addEventListener("click", function (event) {
-      if (event.target.hasAttribute("data-close-settings")) closeSettings();
     });
     $("logout-cancel").addEventListener("click", function () {
       $("logout-dialog").hidden = true; $("app").inert = false;
@@ -815,25 +832,9 @@
     $("sheet-close").addEventListener("click", closeSheet);
     $("sheet").addEventListener("click", function (event) { if (event.target.hasAttribute("data-close")) closeSheet(); });
     document.addEventListener("focusin", function (event) {
-      if (!$("settings-dialog").hidden && !$("settings-panel").contains(event.target)) $("settings-cancel").focus();
       if (!$("sheet").hidden && !$("sheet-dialog").contains(event.target)) $("sheet-close").focus();
     });
     document.addEventListener("keydown", function (event) {
-      if (!$("settings-dialog").hidden) {
-        if (event.key === "Escape") { event.preventDefault(); closeSettings(); }
-        if (event.key === "Tab") {
-          var panel = $("settings-panel");
-          var items = panel.querySelectorAll("button:not([disabled]):not([hidden]), select:not([disabled]), input:not([disabled]), details > summary");
-          if (!items.length) { event.preventDefault(); $("settings-cancel").focus(); return; }
-          var first = items[0], last = items[items.length - 1];
-          var current = document.activeElement;
-          if (event.shiftKey && current === first) { event.preventDefault(); last.focus(); }
-          else if ((!event.shiftKey && current === last) || !panel.contains(current)) {
-            event.preventDefault(); first.focus();
-          }
-        }
-        return;
-      }
       if (!$("logout-dialog").hidden) {
         if (event.key === "Escape") { event.preventDefault(); window.closeCourseDetails(); }
         if (event.key === "Tab") {
@@ -850,22 +851,15 @@
         if (event.key === "Tab") { event.preventDefault(); $("sheet-close").focus(); }
         return;
       }
-      if (!$("grade-page").hidden) {
+      if (state.section !== "course") {
         if (event.key === "Escape" && event.target.tagName !== "SELECT") {
           event.preventDefault();
-          gradeView.close(true);
-        }
-        return;
-      }
-      if (!$("exam-page").hidden) {
-        if (event.key === "Escape" && event.target.tagName !== "SELECT") {
-          event.preventDefault();
-          if (!examView.closeEditor(true)) examView.close(true);
+          window.closeCourseDetails();
         }
         return;
       }
       if (!state.data || $("pane-week").hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable) return;
-      if ($("grid-scroll").contains(event.target)) return;
+      if ($("grid-scroll").contains(event.target) || event.target.closest(".dock")) return;
       if (event.key === "ArrowLeft") { event.preventDefault(); changeWeek(state.week - 1); }
       if (event.key === "ArrowRight") { event.preventDefault(); changeWeek(state.week + 1); }
       if (event.key === "Home") { event.preventDefault(); resetWeek(); }
@@ -886,7 +880,7 @@
         return response.json();
       });
     }, window.parseExamTable, function () { return new Date(); });
-    examView = window.KegeExams.createView($, node, previewExamQuery, renderTabs, function () { return window.localStorage; });
+    examView = window.KegeExams.createView($, node, previewExamQuery, function () { return window.localStorage; });
   }
   if (window.KegeGrades && typeof window.parseGradeTable === "function") {
     var loadGrades = window.KegeGrades.createPreviewLoader(function () {
@@ -895,7 +889,7 @@
         return response.text();
       });
     }, window.parseGradeTable);
-    gradeView = window.KegeGrades.createView($, node, loadGrades, renderTabs);
+    gradeView = window.KegeGrades.createView($, node, loadGrades);
   }
   bindEvents();
   window.KegeAppReload = boot;

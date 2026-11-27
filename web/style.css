@@ -85,7 +85,7 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 .grid-course:active {background:var(--c-bg);filter:brightness(.95)}
 .grid-hint {font-size:var(--fs-cap);line-height:16px;margin-top:8px;color:var(--text-3)}
 #grid tbody {animation:week-in 120ms ease-out}
-#footer {border-top:1px solid var(--border);padding-top:16px;padding-bottom:calc(16px + env(safe-area-\69 nset-bottom));font-size:13px;line-height:20px;text-align:center;color:var(--text-3)}
+#footer {border-top:1px solid var(--border);padding-top:16px;padding-bottom:16px;font-size:13px;line-height:20px;text-align:center;color:var(--text-3)}
 #footer>span {display:block}.warning {color:var(--warn)!important}
 .entry {width:100%;max-width:392px;margin:0 auto;padding:18vh 16px 32px;text-align:center}
 .entry-logo {display:block;margin:auto;width:48px;height:48px}
@@ -231,15 +231,10 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 .logout-actions {display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .logout-actions button {min-height:44px;padding:0 14px}
 #logout-confirm {background:var(--danger);color:#fff;font-weight:600}
-#footer .settings-button {margin-top:8px;min-height:40px;padding:0 14px;border:1px solid var(--border);color:var(--accent);font-size:var(--fs-small)}
-#footer .settings-button:active {background:var(--surface-2)}
-.settings-dialog {position:fixed;inset:0;z-index:41;display:flex;align-items:center;justify-content:center;padding:24px}
-.settings-scrim {position:absolute;inset:0;background:var(--scrim)}
-.settings-panel {position:relative;width:min(100%,360px);max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:24px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sheet)}
-.settings-panel h2 {font-size:var(--fs-h2);line-height:28px}
+.settings-panel {max-width:560px;padding-top:16px;padding-bottom:28px;overflow-wrap:anywhere}
 .settings-panel p {margin-top:10px;color:var(--text-2);font-size:var(--fs-small);line-height:20px}
 .settings-panel label {display:block;margin-top:20px;font-size:var(--fs-small);font-weight:600}
-.settings-panel select {display:block;width:100%;min-height:44px;margin-top:6px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);color:var(--text);font:inherit}
+.settings-panel select,.settings-panel input {display:block;width:100%;min-height:44px;margin-top:6px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);color:var(--text);font:inherit}
 .settings-panel #settings-error {color:var(--danger)}
 .settings-secondary {min-height:44px;margin-top:12px;padding:0 14px;border:1px solid var(--border)}
 #profile-preview {margin-top:16px;border-block:1px solid var(--border)}
@@ -272,11 +267,8 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 /* Exam preview reuses the timetable palette, but lets the date anchor each record. */
 .bar-inner {gap:8px}
 .bar-info {display:flex;align-items:center;gap:8px}
-#exam-entry,#grade-entry {color:var(--accent);background:var(--surface);border:1px solid var(--border);min-height:var(--tap);padding:0 9px;font-size:var(--fs-small);font-weight:600}
-.exam-page {max-width:740px;padding-top:16px;padding-bottom:calc(32px + env(safe-area-inset-bottom));overflow-wrap:anywhere}
-#exam-back,#grade-back {display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:600;padding:0 6px;margin-left:-6px}
-#exam-back span,#grade-back span {font-size:22px;line-height:1}
-#exam-title,#grade-title {font-size:var(--fs-display);line-height:34px;margin-top:8px}
+.exam-page {max-width:740px;padding-top:16px;padding-bottom:32px;overflow-wrap:anywhere}
+#exam-title,#grade-title,#settings-title {font-size:var(--fs-display);line-height:34px;margin-top:8px}
 .exam-notice {font-size:var(--fs-small);line-height:20px;margin-top:6px;color:var(--text-2)}
 .exam-filters {min-width:0;display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;margin:20px 0 0;padding:0 0 20px;border:0;border-bottom:1px solid var(--border)}
 .exam-filters label {display:block;font-size:var(--fs-small);font-weight:600;color:var(--text-2);margin-bottom:5px}
@@ -313,11 +305,9 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
   .exam-supplement-fields label:first-child {grid-column:1 / -1}
 }
 @media (max-width:350px) { .exam-filters {grid-template-columns:minmax(0,1fr)} }
-@media print {#exam-entry,#exam-back,#exam-retry,.exam-edit,.exam-supplement {display:none!important}}
+@media print {#exam-retry,.exam-edit,.exam-supplement {display:none!important}}
 
 /* Grade records use one ledger with aligned metrics and no inferred badges. */
-.detail-open .bar-info button {display:none}
-@media (max-width:460px) { .bar-info:has(#grade-entry:not([hidden])) #bar-update {display:none} }
 .exam-filters.grade-filters {grid-template-columns:minmax(0,320px)}
 #grade-retry {margin-top:12px;color:var(--accent)}
 .grade-row {border-bottom:1px solid var(--border);padding:16px 0}
@@ -327,4 +317,18 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 .grade-metrics dt {font-size:var(--fs-small);color:var(--text-2)}
 .grade-metrics dd {margin:3px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
 @media (max-width:350px) { .grade-metrics {grid-template-columns:repeat(2,minmax(0,1fr))} }
-@media print {#grade-entry,#grade-back,#grade-retry {display:none!important}}
+@media print {#grade-retry {display:none!important}}
+
+/* Primary navigation uses the existing accent; safe areas belong to the dock. */
+:root {--dock-h:60px;--dock-total:calc(var(--dock-h) + env(safe-area-inset-bottom))}
+html {scroll-padding-bottom:calc(var(--dock-total) + 8px)}
+#app {padding-bottom:var(--dock-total)}
+.dock {position:fixed;inset:auto 0 0;z-index:12;border-top:1px solid var(--border);background:var(--surface);padding-bottom:env(safe-area-inset-bottom)}
+.dock-inner {display:flex;justify-content:center;max-width:560px;min-height:var(--dock-h);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.dock button {flex:1 1 0;min-width:0;min-height:var(--dock-h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;border-radius:0;color:var(--text-2);font-size:var(--fs-cap);line-height:1.25;padding:4px 2px}
+.dock button .icon {width:23px;height:23px}
+.dock button[aria-current="page"] {color:var(--accent);font-weight:700}
+.dock button[aria-current="page"] .icon {stroke-width:2.2}
+.dock button:active {background:var(--accent-soft)}
+.dock button:focus-visible {outline-offset:-4px}
+@media print {.dock {display:none!important} #app {padding-bottom:0}}
