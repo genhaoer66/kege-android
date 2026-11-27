@@ -26,9 +26,9 @@ class _Table:
 
 
 class _KnownTableParser(HTMLParser):
-    def __init__(self, columns):
+    def __init__(self, matches_table):
         super().__init__(convert_charrefs=True)
-        self.columns = columns
+        self.matches_table = matches_table
         self.stack = []
         self.matches = []
         self.hidden_text = None
@@ -58,8 +58,8 @@ class _KnownTableParser(HTMLParser):
         if tag == "table":
             current.end_row()
             self.stack.pop()
-            if current.rows and current.rows[0] == self.columns:
-                self.matches.append(current.rows[1:])
+            if self.matches_table(current.rows):
+                self.matches.append(current.rows)
         elif tag == "tr":
             current.end_row()
         elif tag in ("th", "td"):
@@ -70,13 +70,18 @@ class _KnownTableParser(HTMLParser):
             self.stack[-1].cell.append(data)
 
 
-def read_known_rows(source, columns, error_type):
-    """Reject unrelated or ambiguous tables; ignore table IDs, scripts and styles."""
+def read_matched_table(source, matches_table, error_type):
+    """Read a single inert table selected by its structural row pattern."""
     if not isinstance(source, str) or len(source) > MAX_HTML:
         raise error_type("Unsupported HTML input")
-    parser = _KnownTableParser(columns)
+    parser = _KnownTableParser(matches_table)
     parser.feed(source)
     parser.close()
     if len(parser.matches) != 1:
         raise error_type("Expected exactly one known result table")
     return parser.matches[0]
+
+
+def read_known_rows(source, columns, error_type):
+    """Select by header and return only the data rows."""
+    return read_matched_table(source, lambda rows: bool(rows) and rows[0] == columns, error_type)[1:]

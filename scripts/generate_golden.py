@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 from core_py.course import parse_course_table
 from core_py.exams import parse_exam_table
 from core_py.grades import parse_grade_table
+from core_py.profile import parse_profile_table
 
 
 def snapshot(source):
@@ -45,6 +46,8 @@ if __name__ == "__main__":
                                  "exams": parse_exam_table(exam_fixture.read_text(encoding="utf-8"), as_of=exam_as_of)}))
     grade_fixture = fixtures / "grades_synthetic.html"
     cases.append((grade_fixture, {"grades": parse_grade_table(grade_fixture.read_text(encoding="utf-8"))}))
+    profile_fixture = fixtures / "profile_synthetic.html"
+    cases.append((profile_fixture, parse_profile_table(profile_fixture.read_text(encoding="utf-8"))))
     for source, value in cases:
         target = ROOT / "contract/golden" / (source.stem + ".json")
         text = json.dumps(value, ensure_ascii=False, indent=2) + "\n"

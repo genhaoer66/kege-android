@@ -1,0 +1,21 @@
+{
+  "sections": [
+    {
+      "title": "基本信息",
+      "fields": [
+        {
+          "label": "姓名",
+          "value": "示例用户"
+        },
+        {
+          "label": "状态",
+          "value": "示例启用"
+        },
+        {
+          "label": "有效期限",
+          "value": null
+        }
+      ]
+    }
+  ]
+}

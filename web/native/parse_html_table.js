@@ -21,7 +21,7 @@ function formatCell(value) {
     .replace(/^ | $/g, "");
 }
 
-function readKnownRows(source, expectedColumns, ErrorType) {
+function readMatchedTable(source, matchesTable, ErrorType) {
   if (typeof source !== "string" || source.length > MAX_HTML) throw new ErrorType("Unsupported HTML input");
   // Read only HTML table tokens. Never insert the response in the DOM, run its
   // scripts, resolve its resources, or treat an unrelated table as an empty result.
@@ -97,10 +97,7 @@ function readKnownRows(source, expectedColumns, ErrorType) {
     if (closing && tag === "table") {
       endRow(table);
       tables.pop();
-      const [columns, ...rows] = table.rows;
-      if (columns && columns.length === expectedColumns.length && expectedColumns.every((column, i) => column === columns[i])) {
-        matches.push(rows);
-      }
+      if (matchesTable(table.rows)) matches.push(table.rows);
     } else if (tag === "tr") {
       endRow(table);
       if (!closing) table.row = [];
@@ -115,6 +112,11 @@ function readKnownRows(source, expectedColumns, ErrorType) {
   return matches[0];
 }
 
-if (typeof module !== "undefined") module.exports = {readKnownRows};
+function readKnownRows(source, expectedColumns, ErrorType) {
+  return readMatchedTable(source, ([columns]) => columns && columns.length === expectedColumns.length
+    && expectedColumns.every((column, i) => column === columns[i]), ErrorType).slice(1);
+}
+
+if (typeof module !== "undefined") module.exports = {readKnownRows, readMatchedTable};
 else globalThis.kegeReadKnownRows = readKnownRows;
 }());
