@@ -279,10 +279,11 @@ class BridgeTest(unittest.TestCase):
             with unavailable.exception as response:
                 self.assertEqual(response.code, 501)
                 self.assertEqual(json.load(response)["code"], "not_implemented")
-            with self.assertRaises(HTTPError) as hidden:
-                urlopen(base + "/native/grade_query_mock.js", timeout=3)
-            self.assertEqual(hidden.exception.code, 404)
-            hidden.exception.close()
+            for path in ("/native/grade_query_mock.js", "/native/about_config.js", "/data/about_preview.js"):
+                with self.subTest(path=path), self.assertRaises(HTTPError) as hidden:
+                    urlopen(base + path, timeout=3)
+                self.assertEqual(hidden.exception.code, 404)
+                hidden.exception.close()
             with self.assertRaises(HTTPError) as options:
                 urlopen(Request(base + "/api/login", method="OPTIONS"), timeout=3)
             self.assertEqual(options.exception.code, 405)
@@ -294,6 +295,7 @@ class BridgeTest(unittest.TestCase):
     def test_web_entry_injects_one_shared_frontend_and_does_not_store_token(self):
         html = local_bridge_index().decode("utf-8")
         self.assertIn("local_bridge_client.js", html)
+        self.assertNotIn("data-about-preview", html)
         self.assertNotIn('src="/native/parse_grades.js"', html)
         self.assertNotIn('src="/data/grades.js"', html)
         self.assertIn("id=\"remember-credential\"", html) if os.name == "nt" else self.assertNotIn("id=\"remember-credential\"", html)

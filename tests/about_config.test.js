@@ -49,3 +49,43 @@ test("about config rejects invalid UTF-8, invalid JSON, and oversized source", (
     assert.throws(() => readAboutContact(bytes, source, hosts), invalid);
   }
 });
+
+test("about preview hides invalid configuration and resets any previously displayed label", () => {
+  const {renderAboutPreview} = require("../web/data/about_preview.js");
+  const policy = {readAboutContact};
+  const block = {hidden: true};
+  const label = {textContent: ""};
+  for (const bytes of [from({}), from({contact: null}), from({contact: {label: " ", url: ""}}),
+    from({contact: {label: "反馈", url: "https://other.example.invalid/"}}), Buffer.from("{")]) {
+    renderAboutPreview(block, label, from({contact: {label: "<b>反馈</b>", url: page}}), policy);
+    assert.equal(block.hidden, false);
+    assert.equal(label.textContent, "<b>反馈</b>");
+    renderAboutPreview(block, label, bytes, policy);
+    assert.equal(block.hidden, true);
+    assert.equal(label.textContent, "");
+  }
+});
+
+test("offline HTML wires the browser fixture in order, with no navigable link", () => {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const path = require("node:path");
+  const web = name => fs.readFileSync(path.join(__dirname, "../web", name), "utf8");
+  const html = web("index.html");
+  const scripts = [...html.matchAll(/<script defer src="\/([^"]+)" data-about-preview="offline"><\/script>/g)]
+    .map(match => match[1]);
+  assert.deepEqual(scripts, ["native/about_config.js", "data/about_preview.js"]);
+  const markup = html.match(/<section id="about-preview".*?<\/section>/u)[0];
+  assert.match(markup, / hidden>/u);
+  assert.doesNotMatch(markup, /<a\b|href=/u);
+  const block = {hidden: true};
+  const label = {textContent: ""};
+  const elements = {"about-preview": block, "about-preview-label": label};
+  const context = vm.createContext({window: {}, URL, TextDecoder, TextEncoder, Uint8Array,
+    document: {getElementById: id => elements[id]}});
+  vm.runInContext(web(scripts[1]), context);
+  assert.equal(block.hidden, true, "missing policy fails closed");
+  for (const script of scripts) vm.runInContext(web(script), context);
+  assert.equal(block.hidden, false);
+  assert.equal(label.textContent, "项目反馈（示例）");
+});

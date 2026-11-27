@@ -23,6 +23,8 @@ ROUTES = {
     "/data/exams_preview.json": ("contract/fixtures/exams_preview.json", "application/json"),
     "/native/parse_grades.js": ("web/native/parse_grades.js", "application/javascript"),
     "/data/grades.js": ("web/data/grades.js", "application/javascript"),
+    "/native/about_config.js": ("web/native/about_config.js", "application/javascript"),
+    "/data/about_preview.js": ("web/data/about_preview.js", "application/javascript"),
     "/data/grades_preview.txt": ("contract/fixtures/grades_synthetic.html", "text/plain"),
     "/api/timetable": ("contract/golden/preview.json", "application/json"),
 }

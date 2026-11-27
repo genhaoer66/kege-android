@@ -35,6 +35,7 @@ class PreviewTest(unittest.TestCase):
                 for path in ("/", "/app.js", "/style.css", "/favicon.svg", "/data/periods.js",
                              "/data/calendar_export.js", "/data/periods.json", "/data/timetable.js",
                              "/data/exams.js", "/native/parse_html_table.js", "/native/parse_exams.js",
+                             "/native/about_config.js", "/data/about_preview.js",
                              "/data/grades.js", "/native/parse_grades.js", "/data/grades_preview.txt"):
                     with urlopen(origin + path, timeout=3) as response:
                         self.assertTrue(response.read())
