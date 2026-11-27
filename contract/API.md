@@ -17,7 +17,7 @@
 | `GET /api/grades` | 拟定 | 计划书 D2；App 离线预览读取独立的虚构资产并在本地筛选学期；联网接口当前返回 `not_implemented`。 |
 | `GET /api/profile` | 拟定 | 计划书 D4 个人信息；等待脱敏页面样本，当前返回 `not_implemented`。 |
 | `GET /api/plan` | 不实施 | 用户取消 T-62b 培养方案；为兼容现有占位，仍返回 `not_implemented`（501）。 |
-| `GET /api/elect` | 拟定 | 计划书 D4 选课只读展示；没有样本且无提交入口，当前返回 `not_implemented`。 |
+| `GET /api/elect` | 不实施 | 用户取消 T-62c 选课结果；保留原占位，仍返回 `not_implemented`（501）。 |
 | `GET /api/evaluate` | 拟定 | 计划书 D4 评教只读展示；没有样本且无提交入口，当前返回 `not_implemented`。 |
 | `GET /api/free_listen` | 拟定 | 计划书 D4 免听只读展示；等待样本，当前返回 `not_implemented`。 |
 | `GET /api/exemption` | 拟定 | 计划书 D4 免修只读展示；等待样本，当前返回 `not_implemented`。 |
@@ -26,7 +26,7 @@
 | `POST /api/calendar/export` | 已实现（本地客户端能力） | 仅接收本机生成的 iCalendar 文本并交给 Android 以 `content://` 打开或分享，或在浏览器下载；不进入学校接口、NativeApi 或本地桥网络请求。 |
 | `GET/POST /api/reminders/settings` | 已实现（本地客户端能力） | 查询原生提醒设置是否存在，或打开原生设置页；不读取课表或修改权限，不发 HTTP 请求。 |
 
-本次核对的原计划路径均能对应计划书 §5 的 T-10 契约范围或 A7 本机学期缓存，故路径状态为“已实现/拟定”，没有将其中任何路径标成“不做”。日历导出是只在客户端处理的本地能力，不能借此发起学校请求。计划书 §2 未列入的学校写操作、选课提交、评教提交、签到、刷课、答题和交作业均为**不做**，没有对应 API 路径。
+原计划路径均对应 T-10 契约范围或 A7 本机学期缓存。培养方案、选课结果后由用户取消，对应占位保留为 501，不再实施。日历导出是只在客户端处理的本地能力，不能借此发起学校请求。计划书 §2 未列入的学校写操作、选课提交、评教提交、签到、刷课、答题和交作业均为**不做**，没有对应 API 路径。
 
 ## 2. 已实现路径
 
@@ -116,7 +116,7 @@ POST 至少提供一个字段。`campus` 只能是 `south`（南校区）或 `no
 - `/api/grades`：计划使用应用层 `semesterId`，响应 `{semesterId,columns,rows}`；与考试筛选及批次无关。离线成绩解析只返回 `{semester,name,kind,credits,overall,final,gpa}`，`semester` 是页面显示学年学期，不是查询 ID。数值列保留原样文本，空白成绩为 `null`，不输出课程代码和课程序号、不合并同名记录、不换算成绩或绩点。只接受已知表头；结构错误不能视为没有成绩。离线预览的学期标签与样例资产不进入联网构建或本地桥，不用于真实查询。
 - 考试离线解析仅接收已知内容框架的 HTML 文本，不处理登录或外层页面。两端以 `contract/golden/exams_synthetic.json` 对照：`pending` 为页面显示「时间未安排」，`scheduled` 有有效日期和时段，提供明确时点且考试结束时间已过才为 `finished`。`source_status` 保留页面状态文本（如「正常」），不是考试成绩或通过标记。不输出课程序号、座位和备注。
 - `/api/profile`：计划响应 `{sections:[{title,fields:[{label,value}]}]}`。
-- `/api/elect`、`/api/evaluate`、`/api/free_listen`、`/api/exemption`：可选 `semesterId`，只读表格响应 `{semesterId,columns,rows}`，绝不提供提交入口。
+- `/api/evaluate`、`/api/free_listen`、`/api/exemption`：可选 `semesterId`，只读表格响应 `{semesterId,columns,rows}`，绝不提供提交入口。
 - `/api/todo`：计划响应 `{items:[{id,title,course,dueAt}]}`，只读。
 
 ### T-60 回环模拟接口（仅测试注入）
