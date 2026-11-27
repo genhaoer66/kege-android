@@ -149,6 +149,69 @@ test("session client follows only an allowed auth-to-EAMS redirect", async funct
   assert.equal(fake.calls.filter(function (item) { return item.method === "GET"; }).length, 2);
 });
 
+test("login stops before an unapproved hop following the EAMS callback", async function (t) {
+  const auth = "https://auth.example.invalid/authserver";
+  const eams = "https://eams.example.invalid/eams";
+  const cases = {
+    path: eams + "/not-approved.action?marker=fixture-only",
+    scheme: "http://eams.example.invalid/eams/courseTableForStd.action",
+    port: "https://eams.example.invalid:9443/eams/courseTableForStd.action",
+    origin: "https://other.example.invalid/eams/courseTableForStd.action",
+    fragment: eams + "/courseTableForStd.action#fixture-only"
+  };
+  for (const [name, location] of Object.entries(cases)) {
+    await t.test(name, async function () {
+      const calls = [];
+      const client = new SessionClient({authBase: auth, eamsBase: eams, minIntervalMs: 0, crypto: webcrypto,
+        request: async function ({method, url}) {
+          calls.push({method, path: new URL(url).pathname});
+          if (calls.length === 1) return {status: 200, url, body: page};
+          if (calls.length === 2) return {status: 302, url, headers: {Location: eams + "/ssoLogin.action"}};
+          return {status: 302, url, headers: {Location: location}};
+        }});
+      await assert.rejects(client.login("fixture-user", "fixture-password"), function (error) {
+        return error.code === "UPSTREAM_FAILED" && !error.message.includes("fixture-only") &&
+          !error.message.includes("example.invalid");
+      });
+      assert.deepEqual(calls, [
+        {method: "GET", path: "/authserver/login"},
+        {method: "POST", path: "/authserver/login"},
+        {method: "GET", path: "/eams/ssoLogin.action"}
+      ]);
+    });
+  }
+});
+
+test("login permits the known relative EAMS timetable path after its callback", async function () {
+  const eams = "https://eams.example.invalid/eams";
+  const calls = [];
+  const client = new SessionClient({authBase: "https://auth.example.invalid/authserver", eamsBase: eams,
+    minIntervalMs: 0, crypto: webcrypto, request: async function ({url}) {
+      calls.push(url);
+      if (calls.length === 1) return {status: 200, url, body: page};
+      if (calls.length === 2) return {status: 302, url, headers: {Location: eams + "/ssoLogin.action"}};
+      if (calls.length === 3) return {status: 302, url, headers: {Location: "courseTableForStd.action"}};
+      return {status: 200, url, body: "fixture"};
+    }});
+  assert.deepEqual(await client.login("fixture-user", "fixture-password"), {authenticated: true});
+  assert.equal(calls[3], eams + "/courseTableForStd.action");
+});
+
+test("login stops on redirect statuses that preserve the form submission", async function () {
+  const eams = "https://eams.example.invalid/eams";
+  for (const status of [307, 308]) {
+    const calls = [];
+    const client = new SessionClient({authBase: "https://auth.example.invalid/authserver", eamsBase: eams,
+      minIntervalMs: 0, crypto: webcrypto, request: async function ({method, url}) {
+        calls.push(method);
+        if (method === "GET") return {status: 200, url, body: page};
+        return {status, url, headers: {Location: eams + "/ssoLogin.action"}};
+      }});
+    await assert.rejects(client.login("fixture-user", "fixture-password"), {code: "UPSTREAM_FAILED"});
+    assert.deepEqual(calls, ["GET", "POST"]);
+  }
+});
+
 test("three rejected captcha submissions end the challenge", async function () {
   const fake = alwaysCaptchaRequest();
   const client = new SessionClient({authBase: "https://auth.example.invalid/authserver", eamsBase: "https://eams.example.invalid/eams",

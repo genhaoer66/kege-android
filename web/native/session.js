@@ -36,7 +36,10 @@ function parseLoginPage(html) {
   };
 }
 
-function hostOf(url) { return new URL(url).hostname.toLowerCase(); }
+function matchesEndpoint(target, endpoint) {
+  return !target.username && !target.password && !target.hash &&
+    target.origin === endpoint.origin && target.pathname === endpoint.pathname;
+}
 function isEamsUrl(url, eamsBase) { return new URL(url).origin === new URL(eamsBase).origin; }
 function formBody(values) {
   return new URLSearchParams(values).toString();
@@ -73,7 +76,7 @@ class SessionClient {
     this.challenge = null;
   }
 
-  async _request(method, url, options) {
+  _transportUrl(url) {
     const target = new URL(url);
     const auth = new URL(this.authBase);
     if (target.protocol === "http:" && target.hostname.toLowerCase() === auth.hostname.toLowerCase() &&
@@ -81,6 +84,28 @@ class SessionClient {
       target.protocol = "https:";
       target.port = "";
     }
+    return target;
+  }
+
+  _isAuthLogin(target) {
+    return matchesEndpoint(this._transportUrl(target), this._transportUrl(this.authBase + "/login"));
+  }
+
+  _isEamsReadOnlyLoginTarget(target) {
+    return ["/ssoLogin.action", "/courseTableForStd.action"].some((path) =>
+      matchesEndpoint(target, new URL(this.eamsBase + path)));
+  }
+
+  _redirectTarget(location, base) {
+    try {
+      return new URL(location, base);
+    } catch (_) {
+      throw new SessionError("UPSTREAM_FAILED", "重定向目标地址无效");
+    }
+  }
+
+  async _request(method, url, options) {
+    const target = this._transportUrl(url);
     const key = target.hostname.toLowerCase();
     const previousRequest = this.requestTails.get(key) || Promise.resolve();
     const pending = previousRequest.catch(function () {}).then(async () => {
@@ -106,10 +131,8 @@ class SessionClient {
       const headers = response.headers || {};
       const location = headers.Location || headers.location;
       if (location) {
-        const target = new URL(location, response.url || url);
-        const auth = new URL(this.authBase);
-        if (target.hostname.toLowerCase() === auth.hostname.toLowerCase() &&
-            (target.protocol === "http:" || target.protocol === "https:")) return null;
+        const target = this._redirectTarget(location, response.url || url);
+        if (this._isAuthLogin(target)) return null;
       }
       throw new SessionError("UPSTREAM_FAILED", "课表页重定向未获支持");
     }
@@ -187,7 +210,7 @@ class SessionClient {
       imageDataUrl: bytesToDataUrl(image.body, headers["Content-Type"] || headers["content-type"] || "image/png"), message};
   }
 
-  async _followLoginRedirects(response, firstUrl) {
+  async _followLoginRedirects(response, firstUrl, submittedForm) {
     let current = response;
     let url = firstUrl;
     for (let hops = 0; hops < 5; hops += 1) {
@@ -198,14 +221,12 @@ class SessionClient {
       const headers = current.headers || {};
       const location = headers.Location || headers.location;
       if (!location) break;
-      const next = new URL(location, current.url || url);
-      const authHost = hostOf(this.authBase);
-      const eamsHost = hostOf(this.eamsBase);
-      if (next.hostname.toLowerCase() !== authHost && next.hostname.toLowerCase() !== eamsHost) {
-        throw new SessionError("UPSTREAM_FAILED", "认证重定向目标不受支持");
+      if (hops === 0 && submittedForm && [307, 308].includes(current.status)) {
+        throw new SessionError("UPSTREAM_FAILED", "已停止认证表单重定向");
       }
-      if (next.protocol !== "http:" && next.protocol !== "https:") {
-        throw new SessionError("UPSTREAM_FAILED", "认证重定向协议不受支持");
+      const next = this._redirectTarget(location, current.url || url);
+      if (!this._isAuthLogin(next) && !this._isEamsReadOnlyLoginTarget(next)) {
+        throw new SessionError("UPSTREAM_FAILED", "认证重定向目标不在只读白名单");
       }
       url = next.toString();
       current = await this._request("GET", url);
@@ -236,7 +257,7 @@ class SessionClient {
     if (response.status === 429 || /过快点击/.test(textBody(response.body))) {
       throw new SessionError("RATE_LIMITED", "认证服务请求过快，请稍后再试");
     }
-    const final = await this._followLoginRedirects(response, loginUrl);
+    const final = await this._followLoginRedirects(response, loginUrl, true);
     const body = textBody(final.body);
     if (this._success(final)) return {authenticated: true};
     if (/验证码|captcha/i.test(body)) {
@@ -305,8 +326,8 @@ class SessionClient {
       const headers = response.headers || {};
       const location = headers.Location || headers.location;
       if (location) {
-        const target = new URL(location, response.url || this.eamsBase);
-        if (target.hostname.toLowerCase() === hostOf(this.authBase)) {
+        const target = this._redirectTarget(location, response.url || this.eamsBase);
+        if (this._isAuthLogin(target)) {
           throw new SessionError("AUTH_REQUIRED", "课表会话已失效");
         }
       }
