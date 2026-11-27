@@ -33,10 +33,13 @@ final class UpdatePolicy {
         }
     }
 
+    static boolean isSha256(String value) {
+        return value != null && value.matches("[0-9a-fA-F]{64}");
+    }
+
     /** Verify bytes up to a caller-selected limit. The caller owns and closes the stream. */
     static boolean matchesSha256(InputStream apk, String expectedHash, long limit) throws IOException {
-        if (apk == null || limit <= 0 || limit > MAX_APK_BYTES || expectedHash == null
-                || !expectedHash.matches("[0-9a-fA-F]{64}")) return false;
+        if (apk == null || limit <= 0 || limit > MAX_APK_BYTES || !isSha256(expectedHash)) return false;
         byte[] expected = new byte[32];
         for (int i = 0; i < expected.length; i++) {
             expected[i] = (byte) Integer.parseInt(expectedHash.substring(i * 2, i * 2 + 2), 16);

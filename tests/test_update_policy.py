@@ -22,5 +22,6 @@ class UpdatePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as build:
             subprocess.run([javac, "--release", "8", "-encoding", "UTF-8", "-d", build,
                             str(ROOT / "android/update/src/com/kege/snut/UpdatePolicy.java"),
+                            str(ROOT / "android/update/src/com/kege/snut/UpdateManifest.java"),
                             str(ROOT / "tests/java/com/kege/snut/UpdatePolicyTest.java")], check=True)
             subprocess.run([java, "-cp", build, "com.kege.snut.UpdatePolicyTest"], check=True)

@@ -4,7 +4,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 public final class UpdatePolicyTest {
     private static final String HOST = "updates.example.invalid";
@@ -18,7 +20,58 @@ public final class UpdatePolicyTest {
         return new ByteArrayInputStream(value.getBytes(StandardCharsets.US_ASCII));
     }
 
+    private static void invalidManifest(Map<String, Object> fields, String host) {
+        try {
+            UpdateManifest.select(fields, 1, host);
+            throw new AssertionError("invalid manifest must not produce a candidate or no-update result");
+        } catch (IllegalArgumentException e) {
+            check("Invalid update manifest or configuration".equals(e.getMessage()), "fixed safe error");
+        }
+    }
+
+    private static void checkManifestFlow() throws IOException {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("version", "0.2.0-test");
+        fields.put("code", 2L);
+        fields.put("apk", "https://" + HOST + "/preview.apk");
+        fields.put("sha256", SHA);
+        fields.put("notes", "仅供离线测试\n第二行");
+        UpdateManifest.Candidate candidate = UpdateManifest.select(fields, 1, HOST);
+        check(candidate != null && candidate.code == 2 && candidate.version.equals(fields.get("version"))
+                && candidate.notes.equals(fields.get("notes")) && candidate.apkUrl.equals(fields.get("apk")),
+                "valid manifest exposes candidate metadata");
+        check(UpdateManifest.select(fields, 2, HOST) == null, "same version has no candidate");
+        check(UpdateManifest.select(fields, 3, HOST) == null, "downgrade has no candidate");
+        check(candidate.payloadMatchesManifest(bytes("abc"), 16), "selected manifest matches fixture");
+        check(!candidate.payloadMatchesManifest(bytes("abd"), 16), "selected manifest rejects wrong bytes");
+        check(!candidate.payloadMatchesManifest(bytes("abc"), 2), "selected manifest rejects oversized payload");
+        invalidManifest(fields, null);
+        for (Object code : new Object[] {"2", 2.0, 0, -1, 2147483648L}) {
+            Map<String, Object> bad = new HashMap<>(fields);
+            bad.put("code", code);
+            invalidManifest(bad, HOST);
+        }
+        Map<String, Object> bad = new HashMap<>(fields);
+        bad.put("apk", "https://other.example.invalid/preview.apk");
+        invalidManifest(bad, HOST);
+        bad = new HashMap<>(fields);
+        bad.put("sha256", "fixture-invalid-hash");
+        invalidManifest(bad, HOST);
+        fields.put("sha256", SHA.replace('b', 'c'));
+        check(candidate.payloadMatchesManifest(bytes("abc"), 16), "candidate digest is bound to selected manifest");
+        bad = new HashMap<>(fields);
+        bad.put("notes", new String(new char[4097]));
+        invalidManifest(bad, HOST);
+        bad.put("notes", "");
+        bad.put("unexpected", "fixture-extra-field");
+        invalidManifest(bad, HOST);
+        bad.remove("unexpected");
+        bad.remove("notes");
+        invalidManifest(bad, HOST);
+    }
+
     public static void main(String[] args) throws IOException {
+        checkManifestFlow();
         check(UpdatePolicy.isNewer(1, 2), "newer version");
         check(!UpdatePolicy.isNewer(1, 1) && !UpdatePolicy.isNewer(3, 1), "same version or downgrade");
         check(!UpdatePolicy.isNewer(0, 1) && !UpdatePolicy.isNewer(1, -1), "invalid version");
