@@ -16,7 +16,7 @@
 | `GET /api/exams` | 拟定（联网查询） | 计划书 D1；联网桥仍返回 `501 not_implemented`。普通离线预览的考试入口使用下述独立的本地适配，不发起此 HTTP 请求。 |
 | `GET /api/grades` | 拟定 | 计划书 D2；App 离线预览读取独立的虚构资产并在本地筛选学期；联网接口当前返回 `not_implemented`。 |
 | `GET /api/profile` | 拟定 | 计划书 D4 个人信息；等待脱敏页面样本，当前返回 `not_implemented`。 |
-| `GET /api/plan` | 拟定 | 计划书 D4 培养方案；等待脱敏页面样本，当前返回 `not_implemented`。 |
+| `GET /api/plan` | 不实施 | 用户取消 T-62b 培养方案；为兼容现有占位，仍返回 `not_implemented`（501）。 |
 | `GET /api/elect` | 拟定 | 计划书 D4 选课只读展示；没有样本且无提交入口，当前返回 `not_implemented`。 |
 | `GET /api/evaluate` | 拟定 | 计划书 D4 评教只读展示；没有样本且无提交入口，当前返回 `not_implemented`。 |
 | `GET /api/free_listen` | 拟定 | 计划书 D4 免听只读展示；等待样本，当前返回 `not_implemented`。 |
@@ -115,7 +115,7 @@ POST 至少提供一个字段。`campus` 只能是 `south`（南校区）或 `no
 - 考试筛选有两处独立控件；真实浏览器仅观测到查询表单的请求结构，见 [教务只读端点证据](../docs/SCHOOL-ENDPOINTS.md)。课格的字段名、枚举值及课表的学期 ID 均不是考试请求所用数据的依据；上游批次与返回行的考试类别是两个字段，可不同。尚未实现真实动态选项映射、教务请求或真实结果展示。
 - `/api/grades`：计划使用应用层 `semesterId`，响应 `{semesterId,columns,rows}`；与考试筛选及批次无关。离线成绩解析只返回 `{semester,name,kind,credits,overall,final,gpa}`，`semester` 是页面显示学年学期，不是查询 ID。数值列保留原样文本，空白成绩为 `null`，不输出课程代码和课程序号、不合并同名记录、不换算成绩或绩点。只接受已知表头；结构错误不能视为没有成绩。离线预览的学期标签与样例资产不进入联网构建或本地桥，不用于真实查询。
 - 考试离线解析仅接收已知内容框架的 HTML 文本，不处理登录或外层页面。两端以 `contract/golden/exams_synthetic.json` 对照：`pending` 为页面显示「时间未安排」，`scheduled` 有有效日期和时段，提供明确时点且考试结束时间已过才为 `finished`。`source_status` 保留页面状态文本（如「正常」），不是考试成绩或通过标记。不输出课程序号、座位和备注。
-- `/api/profile`、`/api/plan`：计划响应 `{sections:[{title,fields:[{label,value}]}]}`。
+- `/api/profile`：计划响应 `{sections:[{title,fields:[{label,value}]}]}`。
 - `/api/elect`、`/api/evaluate`、`/api/free_listen`、`/api/exemption`：可选 `semesterId`，只读表格响应 `{semesterId,columns,rows}`，绝不提供提交入口。
 - `/api/todo`：计划响应 `{items:[{id,title,course,dueAt}]}`，只读。
 
