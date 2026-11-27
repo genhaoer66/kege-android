@@ -32,4 +32,4 @@
 
 ## 文档验收
 
-已核对 [README](../README.md)、[架构](ARCHITECTURE.md)、[安全说明](../SECURITY.md)、[贡献规则](../CONTRIBUTING.md) 和 [发行说明](../RELEASE-NOTES.md) 的入口与发布边界。T-92 仍需由未参与开发的人按 README 验证在 30 分钟内构建 APK。正式签名由用户自己保管；不索取私钥。
+已核对 [README](../README.md)、[架构](ARCHITECTURE.md)、[安全说明](../SECURITY.md)、[贡献规则](../CONTRIBUTING.md) 和 [发行说明](../RELEASE-NOTES.md) 的入口与发布边界。在工具链已安装的本机从 `f78ba38` 创建干净检出，无缓存、调试密钥或旧产物：从克隆开始约 4.9 秒生成离线预览并通过签名与权限/资源校验；约 10.1 秒完成额外的联网 mock 构建及资产核对。未安装、未启动模拟器或访问教务。README 已把最短构建路径与回归/维护者检查分开。此结果不是从零安装工具链的耗时，T-92 仍需由未参与开发的人按 README 在 30 分钟内构建 APK。正式签名由用户自己保管；不索取私钥。

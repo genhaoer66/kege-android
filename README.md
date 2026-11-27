@@ -15,19 +15,28 @@ T-04 曾由用户本人报告通过，不等于真实课表读取验收。T-44 �
 
 ## 构建与测试
 
-离线预览需要 JDK 17、Android SDK Platform 34、Build Tools 34.0.0、Python 与 Node.js：
+### 从干净检出构建离线预览
+
+取得私有仓库的访问权限后，从检出目录根部打开 PowerShell。准备 Python 3、JDK 17、Android SDK Platform 34 和 Build Tools 34.0.0。下面的目录是示例，请使用本机的 JDK/SDK 实际路径。仅构建离线预览不需要 Node.js、学校账号、已有 APK 或开发者的签名密钥。
 
 ```powershell
 $env:JAVA_HOME = 'D:\AndroidDev\jdk-17'
 $env:ANDROID_HOME = 'D:\AndroidDev\sdk'
 python scripts/build_apk.py --clean
-python scripts/build_apk.py --reminder-demo
-python scripts/check_offline.py
-python scripts/check_source_untouched.py
-python scripts/check_privacy.py
-# 可选：另查本地 Git 历史，候选或覆盖不完整会返回非零
-python scripts/check_git_privacy.py
 ```
+
+成功时应出现 `PASS offline APK boundary`，产物为 `dist/kege-preview.apk`。首次构建会创建仅供本机测试的调试密钥；`--clean` 不会删除它。不同检出目录可能生成不同调试密钥，不要用另一份调试包覆盖已安装且签名不同的包。需要独立的提醒测试包时，再运行 `python scripts/build_apk.py --reminder-demo`。
+
+### 回归检查
+
+完整离线测试另外需要 Node.js 和 `bridge/requirements.txt` 中的 Python 依赖；仅构建 APK 不必安装这些依赖。
+
+```powershell
+python scripts/check_offline.py
+python scripts/check_privacy.py
+```
+
+维护者可用 `python scripts/check_source_untouched.py` 复核已经配置的源/参考项目路径与基线；独立检出不需要准备这两个项目。可选的 `python scripts/check_git_privacy.py` 另查本地 Git 历史，发现候选或覆盖不完整时会返回非零。
 
 网络联调 APK 仅为 mock：
 
