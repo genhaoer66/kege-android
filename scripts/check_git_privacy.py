@@ -1,4 +1,5 @@
 """Non-disclosing, offline privacy scan of objects reachable from local Git refs."""
+import argparse
 from collections import Counter
 import os
 import re
@@ -65,7 +66,7 @@ def protected(mode, name):
             name.endswith((b".jks", b".keystore", b".p12", b".pfx")))
 
 
-def audit():
+def audit(include_identities=False):
     if git("rev-parse", "--is-shallow-repository").strip() != b"false":
         raise ValueError("history is shallow")
     ids = sorted(set(git("rev-list", "--objects", "--all", "--no-object-names").splitlines()))
@@ -106,14 +107,23 @@ def audit():
                     continue
                 scan(data, "text blob")
             else:
-                # Git author/committer/tagger headers are separate from content.
-                scan(data.partition(b"\n\n")[2], "commit or tag message")
+                headers, _, message = data.partition(b"\n\n")
+                scan(message, "commit or tag message")
+                if include_identities:
+                    # Only actual header lines, not signature continuation text.
+                    for line in headers.split(b"\n"):
+                        if line.startswith((b"author ", b"committer ", b"tagger ")):
+                            scan(line, "Git identity header")
     return groups, binary, findings
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--include-identities", action="store_true",
+                        help="include author, committer and tagger headers; print counts only")
+    args = parser.parse_args(argv)
     try:
-        groups, binary, findings = audit()
+        groups, binary, findings = audit(include_identities=args.include_identities)
     except (OSError, ValueError, subprocess.SubprocessError):
         print("INCOMPLETE Git audit: history unavailable, invalid, oversized, or contains a protected path")
         return 2
@@ -122,7 +132,11 @@ def main():
         len(groups[b"blob"]) - binary, binary))
     for (scope, category), count in sorted(findings.items()):
         print("REVIEW {} / {}: {}".format(scope, category, count))
-    print("Scope excludes Git identity headers, reflogs, other clones, and unpatterned names.")
+    if args.include_identities:
+        print("Git identity headers included in pattern checks (no identity values displayed).")
+    else:
+        print("Git identity headers excluded; use --include-identities to count pattern candidates.")
+    print("Scope excludes reflogs, other clones, and unpatterned names.")
     return int(bool(findings) or binary > 0)
 
 

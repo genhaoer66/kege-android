@@ -34,7 +34,7 @@ T-04 不使用持久化存储桥。最近一次 ADB 只读检查只看到空白�
 
 项目不是学校官方产品。仅限本人账号和授权范围内的只读查询，不用于代办、批量查询或获取他人数据。账号/权限处理应遵守学校规定与适用法律。当前没有远端账号服务或在线删除接口；本机退出/清除只影响该安装实例。源码树隐私检查是初步检查；虽然仓库已有提交，但完整历史审计仍待完成。
 
-`python scripts/check_privacy.py` 检查当前树；`python scripts/check_git_privacy.py` 单独检查本地 Git 引用可达的历史文本、路径项与提交说明。两者均不输出命中值；覆盖常见 IPv4、学号等模式，不覆盖未提供的已知姓名、身份头、二进制内容等。详见[发布前复核](docs/RELEASE-AUDIT.md)，不构成独立合规结论。
+`python scripts/check_privacy.py` 检查当前树；`python scripts/check_git_privacy.py` 单独检查本地 Git 引用可达的历史文本、路径项与提交说明。两者均不输出命中值；覆盖常见 IPv4、学号等模式，不做任意姓名或二进制内容审计。历史检查默认不扫 Git 身份头，需显式加 `--include-identities` 才会按模式计数。详见[发布前复核](docs/RELEASE-AUDIT.md)，不构成独立合规结论。
 
 ## G1 本地桥
 

@@ -28,10 +28,10 @@ class GitPrivacyTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", "test: synthetic history fixture")
 
-    def run_audit(self):
+    def run_audit(self, *args):
         output = io.StringIO()
         with patch.object(audit, "ROOT", self.root), contextlib.redirect_stdout(output):
-            code = audit.main()
+            code = audit.main(args)
         return code, output.getvalue()
 
     def test_reports_removed_value_without_echoing_it_or_git_identity(self):
@@ -46,6 +46,19 @@ class GitPrivacyTests(unittest.TestCase):
         self.assertIn("text blob / email address: 1", output)
         self.assertNotIn(candidate, output)
         self.assertNotIn("commit or tag message / email address", output)
+
+    def test_identity_header_candidates_are_counted_only_when_requested(self):
+        (self.root / "sample.txt").write_text("synthetic data", encoding="utf-8")
+        self.commit()
+        self.git("tag", "-am", "fixture tag message", "fixture")
+        code, output = self.run_audit()
+        self.assertEqual(code, 0)
+        self.assertNotIn("REVIEW Git identity header", output)
+        code, output = self.run_audit("--include-identities")
+        self.assertEqual(code, 1)
+        self.assertIn("REVIEW Git identity header / email address: 3", output)
+        self.assertNotIn("author" + "@" + "fixture.invalid", output)
+        self.assertNotIn("Fixture Author", output)
 
     def test_protected_tree_stops_before_opening_any_blobs(self):
         (self.root / ".env").write_text("fixture only", encoding="utf-8")
