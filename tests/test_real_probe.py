@@ -27,6 +27,46 @@ class RealProbeTest(unittest.TestCase):
         response._content = body
         return response
 
+    def test_cli_uses_private_artifacts_and_reports_only_confirmed_comparison(self):
+        for compared, expected, message in (
+            (True, 0, "对照一致"), (False, 11, "对照不一致"), (None, 10, "对照未完成"),
+        ):
+            with self.subTest(compared=compared), \
+                    patch.dict(os.environ, {"SNUT_USER": "fixture-user", "SNUT_PASS": "fixture-pass"}), \
+                    patch.object(real_probe, "run_probe", return_value=compared) as probe, \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(real_probe.main([]), expected)
+                self.assertIn(message, output.getvalue())
+                kwargs = probe.call_args[1]
+                for key in ("raw_dir", "fixture_path", "golden_path"):
+                    self.assertEqual(kwargs[key].relative_to(real_probe.ROOT).parts[:2], ("samples", "private"))
+
+    def test_live_comparison_never_reuses_an_earlier_response(self):
+        with tempfile.TemporaryDirectory() as temp:
+            raw = Path(temp)
+            (raw / "timetable.js").write_text("fixture from an earlier run", encoding="utf-8")
+            with patch.object(real_probe, "_build_client") as build, \
+                    patch.object(real_probe, "_read_full_timetable"), \
+                    patch.object(real_probe, "compare_sanitized_sample") as compare:
+                build.return_value._has_captcha = False
+                with self.assertRaises(real_probe.ProbeStageFailure) as failure:
+                    real_probe.run_probe("fixture-user", "fixture-pass", raw,
+                                         raw / "output.js", raw / "output.json")
+            self.assertEqual(failure.exception.stage, "timetable")
+            self.assertFalse((raw / "output.js").exists())
+            compare.assert_not_called()
+
+    def test_sanitize_only_does_not_start_network_probe(self):
+        with patch.object(real_probe, "run_probe") as probe, \
+                patch.object(real_probe, "sanitize_saved_response") as sanitize, \
+                patch.object(real_probe, "compare_sanitized_sample", return_value=False) as compare, \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(real_probe.main(["--sanitize-only"]), 11)
+            self.assertIn("对照不一致", output.getvalue())
+        probe.assert_not_called()
+        sanitize.assert_called_once()
+        compare.assert_called_once_with(real_probe.DEFAULT_FIXTURE, emit=False)
+
     def test_main_never_prints_environment_credentials_or_exception_text(self):
         username = "unit-test-user-secret"
         password = "test-" + "probe-password-marker"

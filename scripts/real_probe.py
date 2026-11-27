@@ -2,7 +2,7 @@
 """Read-only real timetable probe; offline checks never invoke this network flow.
 
 Uses the existing core_py login/session/course code. Network requests are tightly
-bounded, responses are stored privately, and public fixtures are sanitized.
+bounded, and both raw responses and comparison artifacts stay private.
 """
 import argparse
 import base64
@@ -38,8 +38,8 @@ MIN_REQUEST_INTERVAL = 3.0
 MAX_REQUESTS = 8
 THROTTLE_PHRASE = "\u8bf7\u4e0d\u8981\u8fc7\u5feb\u70b9\u51fb"
 DEFAULT_RAW_DIR = ROOT / "samples" / "private" / "real"
-DEFAULT_FIXTURE = ROOT / "contract" / "fixtures" / "real_sanitized.js"
-DEFAULT_GOLDEN = ROOT / "contract" / "golden" / "real_sanitized.json"
+DEFAULT_FIXTURE = ROOT / "samples" / "private" / "comparison" / "real_sanitized.js"
+DEFAULT_GOLDEN = DEFAULT_FIXTURE.with_suffix(".json")
 
 
 class ProbeError(Exception):
@@ -370,8 +370,8 @@ def _read_full_timetable(client):
     return load_course_table(client)
 
 
-def _find_latest_timetable(raw_dir):
-    candidates = list(Path(raw_dir).glob("timetable*.js"))
+def _find_latest_timetable(raw_dir, exclude=()):
+    candidates = [path for path in Path(raw_dir).glob("timetable*.js") if path not in exclude]
     if not candidates:
         raise ProbeError("no saved timetable response")
     return max(candidates, key=lambda path: path.stat().st_mtime_ns)
@@ -508,8 +508,8 @@ def _write_golden(fixture_path, golden_path):
 
 
 def sanitize_saved_response(raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_FIXTURE,
-                            golden_path=DEFAULT_GOLDEN, secret_values=()):
-    source_path = _find_latest_timetable(raw_dir)
+                            golden_path=DEFAULT_GOLDEN, secret_values=(), exclude=()):
+    source_path = _find_latest_timetable(raw_dir, exclude)
     source = source_path.read_text(encoding="utf-8")
     sanitized = sanitize_timetable_source(source, secret_values=secret_values)
     fixture_path = Path(fixture_path)
@@ -598,6 +598,7 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
     raw_dir.mkdir(parents=True, exist_ok=True)
     client = None
     stage = "login"
+    previous_samples = set(raw_dir.glob("timetable*.js"))
     try:
         with _quiet_logging():
             client = _build_client(username, password, raw_dir)
@@ -649,13 +650,23 @@ def run_probe(username, password, raw_dir=DEFAULT_RAW_DIR, fixture_path=DEFAULT_
 
     try:
         sanitize_saved_response(
-            raw_dir, fixture_path, golden_path, secret_values=(username, password)
+            raw_dir, fixture_path, golden_path, secret_values=(username, password),
+            exclude=previous_samples,
         )
-        return compare_sanitized_sample(fixture_path, emit=True)
-    except ProbeError:
-        raise
+        return compare_sanitized_sample(fixture_path, emit=False)
     except Exception:
         raise ProbeStageFailure("timetable") from None
+
+
+def _report_comparison(result):
+    if result is True:
+        print("课表 Python/JS 对照一致")
+        return 0
+    if result is False:
+        print("课表 Python/JS 对照不一致；细节未输出")
+        return 11
+    print("课表 Python/JS 对照未完成；缺少可用样本")
+    return 10
 
 
 def _sanitize_only(args):
@@ -664,8 +675,8 @@ def _sanitize_only(args):
             args.raw_dir, args.fixture, args.golden,
             secret_values=(os.environ.get("SNUT_USER"), os.environ.get("SNUT_PASS")),
         )
-        result = compare_sanitized_sample(args.fixture, emit=True)
-        return 0 if result else 1
+        result = compare_sanitized_sample(args.fixture, emit=False)
+        return _report_comparison(result)
     except Exception:
         print("\u8131\u654f\u5931\u8d25\uff1a\u672a\u627e\u5230\u53ef\u7528\u7684\u672c\u5730\u539f\u59cb\u8bfe\u8868\u54cd\u5e94")
         return 1
@@ -731,8 +742,7 @@ def main(argv=None):
         print("\u63a2\u9488\u5931\u8d25")
         return 1
 
-    print("\u771f\u5b9e\u8bfe\u8868\u53ea\u8bfb\u63a2\u9488\u5b8c\u6210")
-    return 0 if result is not False else 1
+    return _report_comparison(result)
 
 
 if __name__ == "__main__":
