@@ -1,6 +1,8 @@
+from html import escape
 import json
 from pathlib import Path
 import unittest
+import re
 
 from core_py.profile import parse_profile_table, ProfileParseError
 
@@ -31,3 +33,19 @@ class ProfileTableTest(unittest.TestCase):
                      "x" * (2 * 1024 * 1024 + 1)):
             with self.assertRaises(ProfileParseError):
                 parse_profile_table(html)
+
+    def test_preview_markup_matches_fixture_and_bridge_omits_it(self):
+        from bridge.server import local_bridge_index
+
+        html = (ROOT / "web/index.html").read_text(encoding="utf-8")
+        lines = [line for line in html.splitlines() if " data-profile-preview>" in line]
+        self.assertEqual(len(lines), 1)
+        markup = lines[0]
+        self.assertIn('<details id="profile-preview"', markup)
+        self.assertTrue(markup.endswith("</details>"))
+        self.assertNotRegex(markup, r"<(?:input|form|button|a)\b")
+        self.assertEqual(re.findall(r"<dt>(.*?)</dt><dd>(.*?)</dd>", markup), [
+            (escape(field["label"]), escape(field["value"] or "\u672a\u63d0\u4f9b"))
+            for field in GOLDEN["sections"][0]["fields"]
+        ])
+        self.assertNotIn(b'id="profile-preview"', local_bridge_index())

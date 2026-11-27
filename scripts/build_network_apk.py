@@ -50,7 +50,7 @@ def network_index(t04=False):
     login = (ROOT / "web/native/network_login.html").read_text(encoding="utf-8")
     if marker not in source or boot_marker not in source:
         raise SystemExit("web/index.html injection marker is missing")
-    source = "\n".join(line for line in source.split("\n") if " data-grade-preview>" not in line)
+    source = "\n".join(line for line in source.split("\n") if not any(marker in line for marker in (" data-grade-preview>", " data-profile-preview>")))
     source = source.replace(boot_marker, login + "\n" + boot_marker, 1)
     source = source.replace(marker, scripts + "\n" + marker, 1)
     if t04:

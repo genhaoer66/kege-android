@@ -571,6 +571,8 @@
   }
   function openSettings(trigger) {
     state.settingsTrigger = trigger;
+    var profile = $("profile-preview");
+    if (profile) profile.open = false;
     $("settings-error").hidden = true;
     $("settings-error").textContent = "";
     $("campus-select").disabled = true;
@@ -823,13 +825,15 @@
       if (!$("settings-dialog").hidden) {
         if (event.key === "Escape") { event.preventDefault(); closeSettings(); }
         if (event.key === "Tab") {
-          var items = $("settings-panel").querySelectorAll("button:not([disabled]):not([hidden]), select:not([disabled]), input:not([disabled]):not([hidden])");
-          event.preventDefault();
-          if (!items.length) { $("settings-cancel").focus(); return; }
+          var panel = $("settings-panel");
+          var items = panel.querySelectorAll("button:not([disabled]):not([hidden]), select:not([disabled]), input:not([disabled]), details > summary");
+          if (!items.length) { event.preventDefault(); $("settings-cancel").focus(); return; }
           var first = items[0], last = items[items.length - 1];
-          if (event.shiftKey && document.activeElement === first) last.focus();
-          else if (!event.shiftKey && document.activeElement === last) first.focus();
-          else if (!$("settings-panel").contains(document.activeElement)) first.focus();
+          var current = document.activeElement;
+          if (event.shiftKey && current === first) { event.preventDefault(); last.focus(); }
+          else if ((!event.shiftKey && current === last) || !panel.contains(current)) {
+            event.preventDefault(); first.focus();
+          }
         }
         return;
       }

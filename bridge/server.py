@@ -38,7 +38,7 @@ def local_bridge_index():
     else:
         notice = '<p class="captcha-note">当前系统不会保存账号密码；关闭桥服务后需重新登录。</p>\n'
         login = login.replace('<div id="captcha-panel" hidden>', notice + '<div id="captcha-panel" hidden>', 1)
-    html = "\n".join(line for line in html.split("\n") if " data-grade-preview>" not in line)
+    html = "\n".join(line for line in html.split("\n") if not any(marker in line for marker in (" data-grade-preview>", " data-profile-preview>")))
     html = html.replace(boot_marker, login + "\n" + boot_marker, 1)
     scripts = '<script defer src="/native/local_bridge_client.js"></script>\n' + app_marker
     html = html.replace(app_marker, scripts, 1)
