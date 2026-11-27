@@ -2,7 +2,8 @@
     package="com.kege.snut.updatedemo" android:versionCode="1" android:versionName="0.1-update-demo">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <application android:name="com.kege.snut.UpdateDemoApplication" android:label="课格更新测试（离线）" android:allowBackup="false">
+    <application android:name="com.kege.snut.UpdateDemoApplication" android:label="课格更新测试（离线）" android:allowBackup="false"
+        android:usesCleartextTraffic="false">
         <activity android:name="com.kege.snut.UpdateDemoActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
