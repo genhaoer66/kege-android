@@ -25,6 +25,8 @@ python scripts/build_apk.py --reminder-demo
 python scripts/check_offline.py
 python scripts/check_source_untouched.py
 python scripts/check_privacy.py
+# 可选：另查本地 Git 历史，候选或覆盖不完整会返回非零
+python scripts/check_git_privacy.py
 ```
 
 网络联调 APK 仅为 mock：
@@ -41,7 +43,7 @@ python scripts/check_android_network_restore.py emulator-5558
 
 ## 安装与使用
 
-- 预览 APK 只显示内置的虚构课程，不需要登录。构建后可用 `adb install -r dist/kege-preview.apk` 安装到 Android 10+ 设备；它没有网络权限，看到“虚构课表/离线样例”是预期行为。
+- 预览 APK 只显示内置的虚构课程，不需要登录。构建后可用 `adb -d install -r dist/kege-preview.apk` 安装到 Android 10+ 设备；它没有网络权限，看到“虚构课表/离线样例”是预期行为。
 - 提醒测试 APK 独立安装为“课格 · 提醒测试”。打开“设置 → 课前提醒”，默认关闭、提前 15 分钟（可设 1–120 分钟）。需要通知和精确闹钟权限时由本人授权，启用后点保存，以设置页显示的下一次提醒时间为准。提醒演示固定使用打包的样例日期及南校区作息，不使用 Web 预览中临时改动的校区或日期。手机重启后请打开一次应用以重新安排提醒。普通预览不提供提醒。
 - 网络 mock APK 只安装到模拟器，并应通过下方自动化脚本启动本机服务；禁止输入真实账号。
 - T-04 是一次性手动探针，不是日常 App。用户本人若需复测，先阅读 [T-04 操作说明](docs/T04-真机联调操作.md)；本仓库不会代填或代提交账号。 要验证认证后的课表读取，请由用户本人按 [T-47 真实课表复测](docs/T47-真实课表复测.md) 操作，两项验收分开。
@@ -58,7 +60,7 @@ python scripts/check_android_network_restore.py emulator-5558
 ## 架构与安全
 
 - 架构：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 安全说明：[SECURITY.md](SECURITY.md)
+- 安全说明：[SECURITY.md](SECURITY.md) · [发布前复核](docs/RELEASE-AUDIT.md)
 - 隐私与流量说明：[PRIVACY.md](PRIVACY.md)
 - 接口契约：[contract/API.md](contract/API.md)
 - 测试报告：[docs/TEST-REPORT.md](docs/TEST-REPORT.md)

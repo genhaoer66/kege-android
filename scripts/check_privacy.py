@@ -11,7 +11,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED_DIRS = {
-    ".git", ".handoff", ".session", ".claude", "logs", "data",
+    ".git", ".handoff", ".session", ".claude", "logs",
     "build", "dist", "node_modules", ".venv", "__pycache__",
 }
 EXCLUDED_PREFIXES = ("samples/private/",)
@@ -54,7 +54,7 @@ def has_live_candidate(category, pattern, data):
 def is_excluded(path):
     relative = path.relative_to(ROOT)
     parts = set(relative.parts)
-    if parts & EXCLUDED_DIRS:
+    if parts & EXCLUDED_DIRS or relative.parts[0] == "data":
         return True
     if path.name == ".env" or path.name.startswith(".env."):
         return True
@@ -76,7 +76,7 @@ def current_tree_scan():
     findings = []
     scanned = 0
     for path in ROOT.rglob("*"):
-        if not path.is_file() or is_excluded(path):
+        if is_excluded(path) or path.is_symlink() or not path.is_file():
             continue
         try:
             data = path.read_bytes()
@@ -119,7 +119,7 @@ def main():
     elif history == "0":
         print("WARN Git history scan unavailable: repository has no commits")
     else:
-        print("NOTE Git history commits available: {}; historical contents were not scanned; run an independent history audit before release".format(history))
+        print("NOTE Git history commits available: {}; historical contents were not scanned; see scripts/check_git_privacy.py".format(history))
     return 0
 
 
