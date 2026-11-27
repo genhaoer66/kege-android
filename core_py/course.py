@@ -42,6 +42,10 @@ class CourseError(Exception):
     """课表抓取或解析失败。"""
 
 
+class CoursePayloadError(CourseError):
+    """The server body does not prove that a new timetable was returned."""
+
+
 class Activity(object):
     """一次上课安排：某门课在星期几的第几节、哪些周上、在哪间教室。"""
 
@@ -140,7 +144,8 @@ _ACTIVITY_RE = re.compile(
 _TEACHERS_RE = re.compile(r'var\s+teachers\s*=\s*\[(.*?)\]\s*;', re.S)
 _TEACHER_NAME_RE = re.compile(r'name\s*:\s*"([^"]*)"')
 _INDEX_RE = re.compile(r'index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+)\s*;')
-_UNIT_COUNT_RE = re.compile(r'var\s+unitCount\s*=\s*(\d+)\s*;')
+_UNIT_COUNT_RE = re.compile(r'\bvar\s+unitCount\s*=\s*([0-9]+)\s*;')
+_TASK_ACTIVITY_RE = re.compile(r'\bnew\s+TaskActivity\s*\(')
 MAX_TEACHING_UNITS = 10
 
 
@@ -206,7 +211,7 @@ def parse_course_table(js):
         # 落格位置：一个 activity 可能同时落在连续的多个节次上
         cells = _INDEX_RE.findall(block)
         if not cells:
-            logger.debug("课程 %s 未找到落格位置，已跳过", name)
+            logger.debug("存在未找到落格位置的排课，已跳过")
             continue
 
         by_day = {}
@@ -382,6 +387,20 @@ def fetch_course_table(client, semester_id, ids):
     return resp.text
 
 
+def _parse_online_course_table(raw):
+    # Keep offline parsing (including empty fixtures) unchanged. A network blank
+    # is not authoritative until the school's empty response is independently known.
+    declared = _UNIT_COUNT_RE.search(raw)
+    digits = declared.group(1) if declared else ""
+    if (not digits or len(digits) > 16 or not 0 < int(digits) <= 2**53 - 1
+            or not _TASK_ACTIVITY_RE.search(raw)):
+        raise CoursePayloadError("无法确认教务课表响应，未更新课表")
+    table = parse_course_table(raw)
+    if not table.activities:
+        raise CoursePayloadError("无法确认教务课表响应，未更新课表")
+    return table
+
+
 def load_course_table(client, semester_id=None):
     """完整流程：进入课表页 → 解析 ids 与学期 → 拉取并解析课表。"""
     page_url = "%s/%s" % (client.config.eams_base, COURSE_PAGE_PATH)
@@ -399,15 +418,13 @@ def load_course_table(client, semester_id=None):
             "scripts/debug_course.py 重新分析。"
         )
     ids = candidates[0][1]
-    logger.debug("ids=%s，候选：%s", ids, candidates)
 
     if semester_id is None:
         semester_id = fetch_semester_id(client, page_html)
         if semester_id is None:
             raise CourseError("未能解析出当前学期 id（dataQuery 接口可能已变更）。")
-    logger.info("使用学期 id=%s，学生 ids=%s", semester_id, ids)
 
     raw = fetch_course_table(client, semester_id, ids)
-    table = parse_course_table(raw)
+    table = _parse_online_course_table(raw)
     table.semester_id = semester_id
     return table

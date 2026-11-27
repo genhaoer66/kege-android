@@ -133,13 +133,15 @@ class EamsHandler(BaseHTTPRequestHandler):
             _send(self, 400, b"unexpected fixture request", "text/plain; charset=utf-8")
             return
         fixture = Path(__file__).resolve().parents[2] / "contract" / "fixtures" / "preview.js"
-        _send(self, 200, fixture.read_bytes(), "application/javascript; charset=utf-8")
+        body = self.server.state.timetable_body
+        _send(self, 200, fixture.read_bytes() if body is None else body(), "application/javascript; charset=utf-8")
 
 
 @contextmanager
-def serve_auth(captcha_required=False, timetable_fixture=False):
+def serve_auth(captcha_required=False, timetable_fixture=False, timetable_body=None):
     state = type("State", (), {"captcha_required": captcha_required,
                                 "timetable_fixture": timetable_fixture})()
+    state.timetable_body = timetable_body
     with ExitStack() as cleanup:
         # 两个地址都走本机回环，但主机名不同，保留生产代码按主机名
         # 区分 authserver 与 EAMS 的语义；localhost 不依赖外部 DNS。

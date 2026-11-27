@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import requests
 
 from core_py.auth import AuthError, CaptchaRequired, LoginClient
-from core_py.course import CourseError, load_course_table
+from core_py.course import CourseError, CoursePayloadError, load_course_table
 from .storage import BridgeStorage, CredentialVault, StorageError
 from .transport import GuardedAdapter
 
@@ -152,6 +152,8 @@ class BridgeApi(object):
             return _failure(500, "LOCAL_IO", "本机数据读写失败")
         if isinstance(error, requests.Timeout):
             return _failure(504, "UPSTREAM_TIMEOUT", "上游只读请求超时，未保存新课表")
+        if isinstance(error, CoursePayloadError):
+            return _failure(502, "INVALID_UPSTREAM_DATA", "无法确认教务课表响应，未更新课表")
         if isinstance(error, (AuthError, CourseError, requests.RequestException)):
             return _failure(502, "UPSTREAM_FAILED", "上游只读请求失败，未保存新课表")
         return _failure(500, "LOCAL_IO", "本机请求处理失败")

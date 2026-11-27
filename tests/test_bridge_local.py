@@ -184,19 +184,40 @@ class BridgeTest(unittest.TestCase):
                 self.assertFalse(api.storage.settings_path.exists())
 
     def test_login_and_timetable_use_only_local_fixtures(self):
-        with TemporaryDirectory() as temp, serve_auth(timetable_fixture=True) as (auth_base, eams_base):
+        candidates = ROOT / "contract/fixtures"
+        bodies = [
+            b"<html><input name='username'></html>",
+            b"<html><h1>fixture error page</h1></html>",
+            (candidates / "empty.js").read_bytes(),
+            b"var unitCount = 10; var activity = new TaskActivity('unrecognized fields');",
+            b"var unitCount = 0;" + (candidates / "preview.js").read_bytes(),
+        ]
+        upstream_body = bodies[0]
+        with TemporaryDirectory() as temp, serve_auth(timetable_fixture=True,
+                timetable_body=lambda: upstream_body) as (auth_base, eams_base):
             config = BridgeConfig(auth_base, eams_base, data_dir=temp,
                                   request_interval=0, allow_loopback=True)
             api = BridgeApi(config, data_dir=temp,
                             vault=CredentialVault(temp, platform="posix"))
-            with patch("bridge.api.load_course_table", side_effect=lambda client, semester: parse_fixture(semester)):
-                login = api.handle("/api/login", {"username": USER, "password": PASSWORD}, "POST")
-                self.assertEqual(login["status"], 200)
-                self.assertTrue(login["body"]["authenticated"])
+            login = api.handle("/api/login", {"username": USER, "password": PASSWORD}, "POST")
+            self.assertEqual(login["status"], 200)
+            self.assertTrue(login["body"]["authenticated"])
+            with patch.object(api.storage, "save_snapshot", wraps=api.storage.save_snapshot) as save:
+                for upstream_body in bodies:
+                    result = api.handle("/api/timetable", None, "GET")
+                    self.assertEqual(result["status"], 502)
+                    self.assertEqual(result["body"]["code"], "INVALID_UPSTREAM_DATA")
+                    self.assertNotIn("courses", result["body"])
+                save.assert_not_called()
+                upstream_body = (candidates / "preview.js").read_bytes()
                 result = api.handle("/api/timetable", None, "GET")
                 self.assertEqual(result["status"], 200)
                 self.assertEqual(result["body"]["semesterId"], "701")
                 self.assertTrue(result["body"]["courses"])
+                upstream_body = bodies[1]
+                stale = api.handle("/api/timetable", None, "GET")
+                self.assertEqual(stale, {"status": 200, "body": dict(result["body"], stale=True)})
+                save.assert_called_once_with(result["body"])
             api.handle("/api/logout", {}, "POST")
 
     def test_manual_captcha_is_bounded_and_password_not_persisted(self):
