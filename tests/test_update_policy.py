@@ -38,12 +38,25 @@ class UpdatePolicyTests(unittest.TestCase):
     def test_preview_manifests_do_not_register_the_updater_or_grant_install_permission(self):
         key = "{http://schemas.android.com/apk/res/android}name"
         for path in (ROOT / "android").rglob("AndroidManifest.xml"):
+            if path.parent.name == "update_demo":
+                continue
             with self.subTest(manifest=path.relative_to(ROOT)):
                 manifest = ET.parse(path).getroot()
                 self.assertFalse(any(el.get(key, "").endswith("ApkProvider")
                                      for el in manifest.findall("./application/provider")))
                 self.assertFalse(any(el.get(key) == "android.permission.REQUEST_INSTALL_PACKAGES"
                                      for el in manifest.findall("./uses-permission")))
+
+    def test_update_demo_is_separate_and_offline(self):
+        key = "{http://schemas.android.com/apk/res/android}"
+        manifest = ET.parse(ROOT / "android/update_demo/AndroidManifest.xml").getroot()
+        self.assertEqual(manifest.attrib["package"], "com.kege.snut.updatedemo")
+        self.assertEqual({el.attrib[key + "name"] for el in manifest.findall("uses-permission")},
+                         {"android.permission.REQUEST_INSTALL_PACKAGES"})
+        provider, = manifest.findall("./application/provider")
+        self.assertEqual(provider.attrib[key + "authorities"], "com.kege.snut.updatedemo.apk-update")
+        self.assertEqual(provider.attrib[key + "exported"], "false")
+        self.assertEqual(provider.attrib[key + "grantUriPermissions"], "true")
 
     def test_android_update_components_compile_against_sdk_34(self):
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
@@ -54,4 +67,5 @@ class UpdatePolicyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as build:
             subprocess.run([javac, "--release", "8", "-encoding", "UTF-8", "-d", build,
                             "-classpath", str(android),
-                            *(str(source) for source in sorted(UPDATE.glob("*.java")))], check=True)
+                            *(str(source) for source in sorted(UPDATE.glob("*.java"))),
+                            *(str(source) for source in sorted((ROOT / "android/update_demo/src").rglob("*.java")))], check=True)
