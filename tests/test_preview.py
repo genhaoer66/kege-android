@@ -52,10 +52,11 @@ class PreviewTest(unittest.TestCase):
                     urlopen(origin + "/api/grades", timeout=3)
                 self.assertEqual(no_grades.exception.code, 501)
                 no_grades.exception.close()
-                with self.assertRaises(HTTPError) as missing:
-                    urlopen(origin + "/.env", timeout=3)
-                self.assertEqual(missing.exception.code, 404)
-                missing.exception.close()
+                for path in ("/.env", "/native/grade_query_mock.js"):
+                    with self.subTest(path=path), self.assertRaises(HTTPError) as missing:
+                        urlopen(origin + path, timeout=3)
+                    self.assertEqual(missing.exception.code, 404)
+                    missing.exception.close()
             finally:
                 server.shutdown()
                 worker.join()

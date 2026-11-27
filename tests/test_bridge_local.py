@@ -274,6 +274,15 @@ class BridgeTest(unittest.TestCase):
             with urlopen(Request(base + "/api/health", headers={"Authorization": "Bearer " + token}), timeout=3) as ok:
                 self.assertEqual(json.load(ok), {"ok": True, "mode": "local"})
                 self.assertNotIn("Access-Control-Allow-Origin", ok.headers)
+            with self.assertRaises(HTTPError) as unavailable:
+                urlopen(Request(base + "/api/grades", headers={"Authorization": "Bearer " + token}), timeout=3)
+            with unavailable.exception as response:
+                self.assertEqual(response.code, 501)
+                self.assertEqual(json.load(response)["code"], "not_implemented")
+            with self.assertRaises(HTTPError) as hidden:
+                urlopen(base + "/native/grade_query_mock.js", timeout=3)
+            self.assertEqual(hidden.exception.code, 404)
+            hidden.exception.close()
             with self.assertRaises(HTTPError) as options:
                 urlopen(Request(base + "/api/login", method="OPTIONS"), timeout=3)
             self.assertEqual(options.exception.code, 405)
