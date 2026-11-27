@@ -174,9 +174,36 @@ public final class UpdatePolicyTest {
         } catch (IllegalStateException expected) { /* closed */ }
     }
 
+    private static void checkReadLease(UpdateManifest.Candidate candidate, Path cache) throws IOException {
+        UpdateApkReadGate gate = new UpdateApkReadGate();
+        check(gate.resolve("not-registered", 100) == null, "empty registry has no read access");
+        try (UpdateApkStaging.VerifiedApk verified =
+                     UpdateApkStaging.stage(cache.toFile(), bytes("abc"), candidate, 3, file -> true)) {
+            UpdateApkReadGate.Lease lease = gate.begin(verified, 100);
+            try (UpdateApkReadGate.Lease owned = lease) {
+                check(verified.file().equals(gate.resolve(lease.token, 100)), "valid lease uses exact verified file");
+                check(gate.resolve("../" + lease.token, 100) == null, "arbitrary token not a file path");
+                check(gate.resolve(lease.token, 99) == null, "invalid elapsed time denied");
+                check(gate.resolve(lease.token, 100 + UpdateApkReadGate.TTL_MILLIS - 1) != null,
+                        "valid just before expiry");
+                check(gate.resolve(lease.token, 100 + UpdateApkReadGate.TTL_MILLIS) == null,
+                        "new open denied at expiry");
+                try {
+                    gate.begin(verified, 101);
+                    throw new AssertionError("overlapping handoff must fail");
+                } catch (IllegalStateException expected) { /* rejected */ }
+                gate.revoke(lease);
+                check(gate.resolve(lease.token, 101) == null, "revoked token cannot resolve");
+            }
+        }
+        checkEmpty(cache);
+    }
+
     public static void main(String[] args) throws IOException {
         checkApkIdentity();
-        checkStaging(checkRawManifest(), Paths.get(args[0]));
+        UpdateManifest.Candidate candidate = checkRawManifest();
+        checkStaging(candidate, Paths.get(args[0]));
+        checkReadLease(candidate, Paths.get(args[0]));
         checkManifestFlow();
         check(UpdatePolicy.isNewer(1, 2), "newer version");
         check(!UpdatePolicy.isNewer(1, 1) && !UpdatePolicy.isNewer(3, 1), "same version or downgrade");

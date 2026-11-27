@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 UPDATE = ROOT / "android/update/src/com/kege/snut"
@@ -28,12 +29,23 @@ class UpdatePolicyTests(unittest.TestCase):
                             str(UPDATE / "UpdateManifestJson.java"),
                             str(UPDATE / "UpdateApkIdentity.java"),
                             str(UPDATE / "UpdateApkStaging.java"),
+                            str(UPDATE / "UpdateApkReadGate.java"),
                             str(ROOT / "tests/java/com/kege/snut/UpdatePolicyTest.java")], check=True)
             cache = pathlib.Path(build) / "cache"
             cache.mkdir()
             subprocess.run([java, "-cp", build, "com.kege.snut.UpdatePolicyTest", str(cache)], check=True)
 
-    def test_android_apk_inspector_compiles_against_sdk_34(self):
+    def test_preview_manifests_do_not_register_the_updater_or_grant_install_permission(self):
+        key = "{http://schemas.android.com/apk/res/android}name"
+        for path in (ROOT / "android").rglob("AndroidManifest.xml"):
+            with self.subTest(manifest=path.relative_to(ROOT)):
+                manifest = ET.parse(path).getroot()
+                self.assertFalse(any(el.get(key, "").endswith("ApkProvider")
+                                     for el in manifest.findall("./application/provider")))
+                self.assertFalse(any(el.get(key) == "android.permission.REQUEST_INSTALL_PACKAGES"
+                                     for el in manifest.findall("./uses-permission")))
+
+    def test_android_update_components_compile_against_sdk_34(self):
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
         android = pathlib.Path(sdk) / "platforms/android-34/android.jar" if sdk else None
         javac = tool("javac")
