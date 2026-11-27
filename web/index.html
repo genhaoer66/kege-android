@@ -19,6 +19,8 @@
 <script defer src="/native/parse_html_table.js"></script>
 <script defer src="/native/parse_exams.js"></script>
 <script defer src="/data/exams.js"></script>
+<script defer src="/native/parse_grades.js" data-grade-preview></script>
+<script defer src="/data/grades.js" data-grade-preview></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -40,7 +42,7 @@
 
 <div id="app" hidden>
 <header class="topbar"><div class="bar-inner container"><h1 class="brand"><svg aria-hidden="true"><use href="#i-logo"/></svg>课格</h1>
-<div id="view-tabs" role="tablist" aria-label="课表视图"><button id="tab-today" type="button" role="tab" aria-selected="true" aria-controls="pane-today" data-view="today">今日</button><button id="tab-week" type="button" role="tab" aria-selected="false" aria-controls="pane-week" tabindex="-1" data-view="week">整周</button></div><div class="bar-info"><p id="bar-update">离线样例</p><button id="exam-entry" type="button" aria-controls="exam-page" aria-label="考试安排" hidden>考试</button></div></div></header>
+<div id="view-tabs" role="tablist" aria-label="课表视图"><button id="tab-today" type="button" role="tab" aria-selected="true" aria-controls="pane-today" data-view="today">今日</button><button id="tab-week" type="button" role="tab" aria-selected="false" aria-controls="pane-week" tabindex="-1" data-view="week">整周</button></div><div class="bar-info"><p id="bar-update">离线样例</p><button id="exam-entry" type="button" aria-controls="exam-page" aria-label="考试安排" hidden>考试</button><button id="grade-entry" type="button" aria-controls="grade-page" hidden>成绩</button></div></div></header>
 <main id="course-layout" class="container layout">
 <section id="pane-today" role="tabpanel" aria-labelledby="tab-today" tabindex="0"><p id="today-date" class="date-line"></p><h2 id="today-title"></h2><div id="today-list"></div><p id="poem" class="poem"></p></section>
 <section id="pane-week" role="tabpanel" aria-labelledby="tab-week" tabindex="0" hidden>
@@ -76,7 +78,17 @@
 <button type="button" class="secondary" data-exam-clear hidden>移除补充</button>
 </div></form></template>
 </section>
-</main></div>
+</main>
+<main id="grade-page" class="container exam-page" aria-labelledby="grade-title" hidden>
+<button id="grade-back" type="button"><span aria-hidden="true">‹</span> 返回课表</button>
+<h2 id="grade-title" tabindex="-1">成绩预览</h2>
+<p class="exam-notice">仅展示虚构成绩，不查询教务系统。</p>
+<div class="exam-filters grade-filters"><div><label for="grade-term">学年学期</label><select id="grade-term" disabled></select></div></div>
+<p id="grade-status" class="exam-result-message" role="status"></p>
+<button id="grade-retry" type="button" class="secondary" hidden>重试</button>
+<ul id="grade-list" class="exam-list" aria-label="成绩记录"></ul>
+</main>
+</div>
 <div id="settings-dialog" class="settings-dialog" hidden><div class="settings-scrim" data-close-settings></div><section id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1"><h2 id="settings-title">设置</h2><p>设置仅保存在本机；学校接口尚未提供学期列表时，只显示本机已经同步过的学期。</p><label for="semester-select">学期</label><select id="semester-select" name="semesterId" disabled><option value="">暂无本地学期记录</option></select><label for="semester-start">学期起始日（第 1 周周一）</label><input id="semester-start" name="semesterStart" type="date" disabled><p class="settings-hint">以校方调课通知为准，不要用空白周反推。</p><label for="campus-select">校区</label><select id="campus-select" name="campus" disabled><option value="south">南校区</option><option value="north">北校区</option></select><button id="reminder-settings" class="settings-secondary" type="button" hidden>课前提醒</button><p id="settings-error" role="alert" hidden></p><div class="settings-actions"><button id="settings-cancel" type="button">取消</button><button id="settings-save" type="button" disabled>保存</button></div></section></div>
 <div id="logout-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-logout></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-title"><h2 id="logout-title">退出登录？</h2><p>将清除本机保存的账号、Cookie 与课表缓存，并取消课前提醒。</p><p id="logout-error" role="alert" hidden></p><div class="logout-actions"><button id="logout-cancel" type="button">取消</button><button id="logout-confirm" type="button">确认退出</button></div></section></div>
 <div id="sheet" class="sheet" hidden><div class="scrim" data-close></div><div id="sheet-dialog" class="sheet-dialog" role="dialog" aria-modal="true" aria-labelledby="sheet-name" tabindex="-1">

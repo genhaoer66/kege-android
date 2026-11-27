@@ -23,6 +23,9 @@ PREVIEW_ASSETS = {
     "native/parse_exams.js": ROOT / "web/native/parse_exams.js",
     "data/exams.js": ROOT / "web/data/exams.js",
     "data/exams_preview.json": ROOT / "contract/fixtures/exams_preview.json",
+    "native/parse_grades.js": ROOT / "web/native/parse_grades.js",
+    "data/grades.js": ROOT / "web/data/grades.js",
+    "data/grades_preview.txt": ROOT / "contract/fixtures/grades_synthetic.html",
 }
 
 

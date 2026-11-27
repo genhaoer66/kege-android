@@ -34,7 +34,8 @@ class PreviewTest(unittest.TestCase):
                 origin = "http://127.0.0.1:{}".format(server.server_port)
                 for path in ("/", "/app.js", "/style.css", "/favicon.svg", "/data/periods.js",
                              "/data/calendar_export.js", "/data/periods.json", "/data/timetable.js",
-                             "/data/exams.js", "/native/parse_html_table.js", "/native/parse_exams.js"):
+                             "/data/exams.js", "/native/parse_html_table.js", "/native/parse_exams.js",
+                             "/data/grades.js", "/native/parse_grades.js", "/data/grades_preview.txt"):
                     with urlopen(origin + path, timeout=3) as response:
                         self.assertTrue(response.read())
                 with urlopen(origin + "/data/exams_preview.json", timeout=3) as response:
@@ -47,6 +48,10 @@ class PreviewTest(unittest.TestCase):
                     urlopen(origin + "/api/exams", timeout=3)
                 self.assertEqual(unsupported.exception.code, 501)
                 self.assertEqual(json.load(unsupported.exception), {"code": "not_implemented", "error": "此接口当前未实现"})
+                with self.assertRaises(HTTPError) as no_grades:
+                    urlopen(origin + "/api/grades", timeout=3)
+                self.assertEqual(no_grades.exception.code, 501)
+                no_grades.exception.close()
                 with self.assertRaises(HTTPError) as missing:
                     urlopen(origin + "/.env", timeout=3)
                 self.assertEqual(missing.exception.code, 404)

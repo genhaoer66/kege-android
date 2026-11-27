@@ -39,6 +39,7 @@ def main():
         ["node", "--check", "web/native/parse_grades.js"],
         ["node", "--check", "web/native/exam_query_mock.js"],
         ["node", "--check", "web/data/exams.js"],
+        ["node", "--check", "web/data/grades.js"],
         ["node", "--test", "tests/timetable.test.js", "tests/crypto.test.js", "tests/session.test.js", "tests/api.test.js", "tests/api_frontend_contract.test.js", "tests/bridge.test.js", "tests/runtime.test.js", "tests/android_store.test.js", "tests/session_restore.test.js", "tests/periods.test.js", "tests/timetable_data.test.js", "tests/local_bridge_client.test.js", "tests/calendar_export.test.js", "tests/exams.test.js", "tests/grades.test.js", "tests/exam_queries.test.js", "tests/exam_sync_mock.test.js", "proto/aes_vectors.test.js"],
     )
     for command in commands:

@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   var VIEW_KEY = "snut.view";
-  var examView = null;
+  var examView = null, gradeView = null;
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
   var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, settingsTrigger: null, settings: null, semesters: [], originalSemesterStart: null};
   var POEMS = [
@@ -326,6 +326,7 @@
   }
   function boot() {
     if (examView) examView.sync(false);
+    if (gradeView) gradeView.sync(false);
     state.data = null; setPage("boot");
     return api("/api/timetable").then(receiveSnapshot, function () { showFatal(null); });
   }
@@ -350,6 +351,7 @@
     var poem = POEMS[Math.floor(Math.random() * POEMS.length)];
     $("poem").textContent = "今日一句：" + poem[0] + " —— " + poem[1];
     if (examView) examView.sync(data.demo === true && !window.KegeApi);
+    if (gradeView) gradeView.sync(data.demo === true && !window.KegeApi);
     setPage("app"); render();
     Promise.all([api("/api/settings", null, "GET"), api("/api/semesters", null, "GET")]).then(function (results) {
       if (state.data !== data || results[0].status !== 200 || results[1].status !== 200) return;
@@ -647,7 +649,9 @@
   }
   function renderTabs() {
     var desktop = window.matchMedia("(min-width: 1024px)").matches;
-    $("view-tabs").hidden = desktop || !$("exam-page").hidden;
+    var detail = !$("exam-page").hidden || !$("grade-page").hidden;
+    $("app").classList.toggle("detail-open", detail);
+    $("view-tabs").hidden = desktop || detail;
     ["today", "week"].forEach(function (view) {
       var selected = state.view === view;
       $("tab-" + view).setAttribute("aria-selected", selected ? "true" : "false");
@@ -711,7 +715,8 @@
         if (state.logoutTrigger) state.logoutTrigger.focus();
         return true;
       }
-      if ($("sheet").hidden) return !!(examView && (examView.closeEditor(true) || examView.close(true)));
+      if ($("sheet").hidden) return !!((gradeView && gradeView.close(true)) ||
+        (examView && (examView.closeEditor(true) || examView.close(true))));
       closeSheet();
       return true;
     };
@@ -844,6 +849,13 @@
         if (event.key === "Tab") { event.preventDefault(); $("sheet-close").focus(); }
         return;
       }
+      if (!$("grade-page").hidden) {
+        if (event.key === "Escape" && event.target.tagName !== "SELECT") {
+          event.preventDefault();
+          gradeView.close(true);
+        }
+        return;
+      }
       if (!$("exam-page").hidden) {
         if (event.key === "Escape" && event.target.tagName !== "SELECT") {
           event.preventDefault();
@@ -874,6 +886,15 @@
       });
     }, window.parseExamTable, function () { return new Date(); });
     examView = window.KegeExams.createView($, node, previewExamQuery, renderTabs, function () { return window.localStorage; });
+  }
+  if (window.KegeGrades && typeof window.parseGradeTable === "function") {
+    var loadGrades = window.KegeGrades.createPreviewLoader(function () {
+      return fetch("/data/grades_preview.txt", {cache: "no-store"}).then(function (response) {
+        if (!response.ok) throw new Error("Missing grade preview data");
+        return response.text();
+      });
+    }, window.parseGradeTable);
+    gradeView = window.KegeGrades.createView($, node, loadGrades, renderTabs);
   }
   bindEvents();
   window.KegeAppReload = boot;

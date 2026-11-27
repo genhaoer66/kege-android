@@ -56,6 +56,9 @@ public class MainActivity extends Activity {
                     if (path.equals("/native/parse_exams.js")) return asset("native/parse_exams.js", "application/javascript");
                     if (path.equals("/data/exams.js")) return asset("data/exams.js", "application/javascript");
                     if (path.equals("/data/exams_preview.json")) return asset("data/exams_preview.json", "application/json");
+                    if (path.equals("/native/parse_grades.js")) return asset("native/parse_grades.js", "application/javascript");
+                    if (path.equals("/data/grades.js")) return asset("data/grades.js", "application/javascript");
+                    if (path.equals("/data/grades_preview.txt")) return asset("data/grades_preview.txt", "text/plain");
                     if (path.equals("/index.html")) return asset("index.html", "text/html");
                     if (path.equals("/style.css")) return asset("style.css", "text/css");
                     if (path.equals("/app.js")) return asset("app.js", "application/javascript");

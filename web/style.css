@@ -264,11 +264,11 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 /* Exam preview reuses the timetable palette, but lets the date anchor each record. */
 .bar-inner {gap:8px}
 .bar-info {display:flex;align-items:center;gap:8px}
-#exam-entry {color:var(--accent);background:var(--surface);border:1px solid var(--border);min-height:var(--tap);padding:0 9px;font-size:var(--fs-small);font-weight:600}
+#exam-entry,#grade-entry {color:var(--accent);background:var(--surface);border:1px solid var(--border);min-height:var(--tap);padding:0 9px;font-size:var(--fs-small);font-weight:600}
 .exam-page {max-width:740px;padding-top:16px;padding-bottom:calc(32px + env(safe-area-inset-bottom));overflow-wrap:anywhere}
-#exam-back {display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:600;padding:0 6px;margin-left:-6px}
-#exam-back span {font-size:22px;line-height:1}
-#exam-title {font-size:var(--fs-display);line-height:34px;margin-top:8px}
+#exam-back,#grade-back {display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-weight:600;padding:0 6px;margin-left:-6px}
+#exam-back span,#grade-back span {font-size:22px;line-height:1}
+#exam-title,#grade-title {font-size:var(--fs-display);line-height:34px;margin-top:8px}
 .exam-notice {font-size:var(--fs-small);line-height:20px;margin-top:6px;color:var(--text-2)}
 .exam-filters {min-width:0;display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;margin:20px 0 0;padding:0 0 20px;border:0;border-bottom:1px solid var(--border)}
 .exam-filters label {display:block;font-size:var(--fs-small);font-weight:600;color:var(--text-2);margin-bottom:5px}
@@ -306,3 +306,17 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 }
 @media (max-width:350px) { .exam-filters {grid-template-columns:minmax(0,1fr)} }
 @media print {#exam-entry,#exam-back,#exam-retry,.exam-edit,.exam-supplement {display:none!important}}
+
+/* Grade records use one ledger with aligned metrics and no inferred badges. */
+.detail-open .bar-info button {display:none}
+@media (max-width:460px) { .bar-info:has(#grade-entry:not([hidden])) #bar-update {display:none} }
+.exam-filters.grade-filters {grid-template-columns:minmax(0,320px)}
+#grade-retry {margin-top:12px;color:var(--accent)}
+.grade-row {border-bottom:1px solid var(--border);padding:16px 0}
+.grade-row h3 {font-size:var(--fs-h3);line-height:1.45}
+.grade-kind {color:var(--text-2);font-size:var(--fs-small);margin-top:2px}
+.grade-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 0}
+.grade-metrics dt {font-size:var(--fs-small);color:var(--text-2)}
+.grade-metrics dd {margin:3px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
+@media (max-width:350px) { .grade-metrics {grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media print {#grade-entry,#grade-back,#grade-retry {display:none!important}}

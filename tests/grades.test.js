@@ -49,7 +49,8 @@ test("shared browser script loads before exam parser and supports grade parser w
   const html = readFileSync(join(__dirname, "../web/index.html"), "utf8");
   const shared = html.indexOf('src="/native/parse_html_table.js"');
   assert.ok(shared >= 0 && shared < html.indexOf('src="/native/parse_exams.js"'));
-  assert.doesNotMatch(html, /src="\/native\/parse_grades\.js"/);
+  assert.ok(shared < html.indexOf('src="/native/parse_grades.js" data-grade-preview'));
+  assert.ok(html.indexOf('src="/native/parse_grades.js"') < html.indexOf('src="/data/grades.js"'));
   const context = vm.createContext({});
   ["parse_html_table.js", "parse_exams.js", "parse_grades.js"].forEach((file) => {
     vm.runInContext(readFileSync(join(__dirname, "../web/native", file), "utf8"), context);
@@ -57,4 +58,28 @@ test("shared browser script loads before exam parser and supports grade parser w
   const examSource = readFileSync(join(__dirname, "../contract/fixtures/exams_synthetic.html"), "utf8");
   assert.ok(context.parseExamTable(examSource).length > 0);
   assert.deepEqual(JSON.parse(JSON.stringify(context.parseGradeTable(source))), grades);
+});
+
+const {createPreviewLoader, rowsForTerm} = require("../web/data/grades.js");
+
+test("sample terms keep original order and separate empty from unknown", () => {
+  assert.deepEqual(rowsForTerm(grades, "2032-2033 2"), grades.slice(1));
+  assert.deepEqual(rowsForTerm(grades, "2032-2033 1"), grades.slice(0, 1));
+  assert.deepEqual(rowsForTerm(grades, "2031-2032 2"), []);
+  assert.throws(() => rowsForTerm(grades, "final"), RangeError);
+});
+
+test("preview fetch retries after errors and reuses one successful asset load", async () => {
+  let calls = 0;
+  const load = createPreviewLoader(() => {
+    calls++;
+    if (calls === 1) throw new Error("missing asset");
+    return source;
+  }, parseGradeTable);
+  await assert.rejects(load(), /missing asset/);
+  assert.equal(load(), load());
+  assert.deepEqual(await load(), grades);
+  assert.equal(calls, 2);
+  const wrong = createPreviewLoader(() => source.replaceAll("2032-2033", "2040-2041"), parseGradeTable);
+  await assert.rejects(wrong(), /Unexpected grade preview data/);
 });

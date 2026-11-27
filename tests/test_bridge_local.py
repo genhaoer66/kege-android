@@ -285,6 +285,8 @@ class BridgeTest(unittest.TestCase):
     def test_web_entry_injects_one_shared_frontend_and_does_not_store_token(self):
         html = local_bridge_index().decode("utf-8")
         self.assertIn("local_bridge_client.js", html)
+        self.assertNotIn('src="/native/parse_grades.js"', html)
+        self.assertNotIn('src="/data/grades.js"', html)
         self.assertIn("id=\"remember-credential\"", html) if os.name == "nt" else self.assertNotIn("id=\"remember-credential\"", html)
         self.assertIn("id=\"login\"", html)
         self.assertIn('connect-src \'self\'', html)
