@@ -130,6 +130,7 @@ class ProbeStageFailure(ProbeError):
 
 
 SAFETY_DIAGNOSTICS = {
+    "origin": "目标协议、端口或地址认证信息不符合只读约束",
     "host": "\u76ee\u6807\u4e3b\u673a\u4e0d\u5728\u767d\u540d\u5355",
     "get_target": "GET \u76ee\u6807\u4e0d\u5728\u53ea\u8bfb\u767d\u540d\u5355",
     "method": "HTTP \u65b9\u6cd5\u4e0d\u5728\u53ea\u8bfb\u767d\u540d\u5355",
@@ -257,10 +258,20 @@ class ProbeAdapter(ThrottledAdapter):
         }
 
     def _assert_read_only(self, request):
-        host = (urlsplit(request.url).hostname or "").lower()
-        path = urlsplit(request.url).path
+        try:
+            target = urlsplit(request.url or "")
+            host = (target.hostname or "").lower()
+            port = target.port
+        except (TypeError, ValueError):
+            raise ProbeSafetyError("origin") from None
+        path = target.path
         if host not in self.allowed_hosts:
             raise ProbeSafetyError("host")
+        default_port = {"https": 443, "http": 80}.get(target.scheme)
+        authority = host if port is None else "{}:{}".format(host, port)
+        if (default_port is None or port not in (None, default_port)
+                or target.netloc.lower() != authority):
+            raise ProbeSafetyError("origin")
         method = (request.method or "").upper()
         if method == "GET":
             if (host, path) in self._ALLOWED_GET_PATHS:

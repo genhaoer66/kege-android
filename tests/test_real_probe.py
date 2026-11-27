@@ -201,6 +201,29 @@ class RealProbeTest(unittest.TestCase):
                 self.assertEqual(caught.exception.stage, expected_stage)
 
 
+    def test_probe_rejects_nondefault_ports_and_url_userinfo_before_transport(self):
+        originals = [real_probe.AUTH_BASE + "/login", real_probe.EAMS_BASE + "/ssoLogin.action"]
+        with tempfile.TemporaryDirectory() as temp:
+            adapter = real_probe.ProbeAdapter(temp)
+            with patch("requests.adapters.HTTPAdapter.send") as send:
+                for url in originals:
+                    scheme, rest = url.split("://")
+                    host, path = rest.split("/", 1)
+                    for authority in (host + ":8443", "fixture-name@" + host,
+                                      "fixture-name:fixture-password@" + host):
+                        with self.subTest(scheme=scheme, authority=authority):
+                            request = requests.Request("GET", scheme + "://" + authority + "/" + path).prepare()
+                            with self.assertRaises(real_probe.ProbeSafetyError) as caught:
+                                adapter.send(request)
+                            self.assertEqual(caught.exception.reason, "origin")
+                send.assert_not_called()
+            self.assertEqual(adapter.request_count, 0)
+            for url in originals:
+                default = ":443/" if url.startswith("https:") else ":80/"
+                scheme, rest = url.split("://")
+                for candidate in (url, scheme + "://" + rest.replace("/", default, 1)):
+                    adapter._assert_read_only(requests.Request("GET", candidate).prepare())
+
     def test_unallowlisted_get_is_classified_before_network_send(self):
         with tempfile.TemporaryDirectory() as temp:
             adapter = real_probe.ProbeAdapter(temp, min_interval=0)
