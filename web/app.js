@@ -546,17 +546,14 @@
       footer.appendChild(node("span", null, "虚构课表 · 非实际排课"));
       return;
     }
-    var stamp = state.data.updated_ts;
-    var updated = stamp ? new Date(stamp * 1000) : null;
-    var stale = !!state.data.stale || !!(updated && dayNumber(updated) !== dayNumber(todayDate()));
-    footer.appendChild(node("span", stale ? "warning" : "", "数据更新于 " + (state.data.updated_at || "未知") + (state.data.stale ? "（离线缓存）" : (stale ? "（不是今天）" : ""))));
+    var status = window.KegeTimetableData.snapshotStatus(state.data, todayDate());
+    footer.appendChild(node("span", status.warning ? "warning" : "", status.label));
     var week = effectiveWeek(); footer.appendChild(node("span", null, week !== null ? "本学期第 " + week + " 周" : "未配置开学日期"));
     if (state.todayIso && dayNumber(new Date()) !== dayNumber(todayDate())) {
       var date = todayDate();
       var iso = date.getFullYear() + "-" + ("0" + (date.getMonth() + 1)).slice(-2) + "-" + ("0" + date.getDate()).slice(-2);
       footer.appendChild(node("span", "warning", "本机日期与服务器不一致（服务器 " + iso + "）"));
     }
-    footer.appendChild(node("span", "footer-update", "每日 07:00 自动更新"));
     var logout = node("button", "logout-button", "退出登录");
     logout.type = "button";
     logout.addEventListener("click", function () {

@@ -25,3 +25,10 @@ test("frontend uses the injected API capability without an isApp branch", functi
   assert.match(source, /cached=1/);
   assert.match(source, /semesterStarts/);
 });
+
+test("timetable footer labels the snapshot and does not promise a fixed automatic refresh", function () {
+  const source = fs.readFileSync("web/app.js", "utf8");
+  assert.match(source, /snapshotStatus\(state\.data, todayDate\(\)\)/);
+  assert.match(source, /虚构课表 · 非实际排课/);
+  assert.doesNotMatch(source, /07:00 自动更新|footer-update/);
+});

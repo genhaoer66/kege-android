@@ -98,6 +98,20 @@
     }
     return values;
   }
+  function snapshotStatus(snapshot, today) {
+    var updated = new Date(Number.isFinite(snapshot.updated_ts) && snapshot.updated_ts > 0
+      ? snapshot.updated_ts * 1000 : (snapshot.updated_at || snapshot.updatedAt || NaN));
+    var known = Number.isFinite(updated.getTime());
+    var old = known && dayNumber(today) !== null && dayNumber(today) !== dayNumber(updated);
+    var stamp = known ? updated.getFullYear() + "-" + twoDigits(updated.getMonth() + 1) + "-" +
+      twoDigits(updated.getDate()) + " " + twoDigits(updated.getHours()) + ":" + twoDigits(updated.getMinutes()) : "未知";
+    if (snapshot.stale) return {warning: true, label: "正在显示本机缓存 · 上次更新：" + stamp};
+    if (!known) return {warning: true, label: "课表更新时间未知"};
+    return {warning: old, label: "课表更新于 " + stamp + (old ? "（非今日）" : "")};
+  }
+  function twoDigits(value) {
+    return ("0" + value).slice(-2);
+  }
   function isValidStart(value) {
     var date = dateValue(value);
     return !!date && date.getDay() === 1;
@@ -111,6 +125,7 @@
     loadSnapshot: loadSnapshot,
     weekOf: weekOf,
     datesForWeek: datesForWeek,
+    snapshotStatus: snapshotStatus,
     isValidStart: isValidStart
   };
 }));

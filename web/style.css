@@ -158,7 +158,6 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
  .container {max-width:1200px;padding-left:calc(32px + env(safe-area-\69 nset-left));padding-right:calc(32px + env(safe-area-\69 nset-right))}
  .layout {display:grid;grid-template-columns:360px minmax(0,1fr);gap:32px;align-items:start}
  #pane-today {position:sticky;top:calc(72px + env(safe-area-\69 nset-top))}
- #footer>.footer-update {display:none}
 }
 @media (max-width:359px) {.unit-col {width:20px}.grid-name {font-size:11px}.week-range {font-size:11px}.week-badge {padding:2px 4px}}
 @media (prefers-color-scheme:dark) {

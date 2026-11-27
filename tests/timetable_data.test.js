@@ -46,3 +46,18 @@ test("semester list uses only an actual synchronized ID when no label exists", f
   assert.equal(data.rememberSnapshot(store, {semesterId: "fixture-no-label", demo: false, courses: []}), "fixture-no-label");
   assert.deepEqual(data.listSemesters(store), [{id: "fixture-no-label", label: "fixture-no-label"}]);
 });
+
+test("snapshot status distinguishes local cache, fresh data, older data and missing time", function () {
+  const today = new Date(2026, 10, 27, 12);
+  const fresh = new Date(2026, 10, 27, 8, 12);
+  const old = new Date(2026, 10, 26, 9, 5);
+  assert.deepEqual(data.snapshotStatus({stale: true, updated_ts: fresh.getTime() / 1000}, today),
+    {warning: true, label: "正在显示本机缓存 · 上次更新：2026-11-27 08:12"});
+  assert.deepEqual(data.snapshotStatus({updated_at: fresh.toISOString()}, today),
+    {warning: false, label: "课表更新于 2026-11-27 08:12"});
+  assert.deepEqual(data.snapshotStatus({updatedAt: old.toISOString()}, today),
+    {warning: true, label: "课表更新于 2026-11-26 09:05（非今日）"});
+  assert.deepEqual(data.snapshotStatus({stale: true, updated_at: "not-a-date"}, today),
+    {warning: true, label: "正在显示本机缓存 · 上次更新：未知"});
+  assert.deepEqual(data.snapshotStatus({}, today), {warning: true, label: "课表更新时间未知"});
+});
