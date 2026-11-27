@@ -106,7 +106,28 @@ public final class UpdatePolicyTest {
         invalidJson(new byte[UpdateManifestJson.MAX_BYTES + 1]);
     }
 
+    private static void checkApkIdentity() {
+        String app = "com.example.fixture";
+        byte[] installed = {1, 2, 3};
+        check(UpdateApkIdentity.matches(app, 1, 2, installed, app, 2, new byte[] {1, 2, 3}),
+                "same current certificate and exact update identity");
+        check(!UpdateApkIdentity.matches(app, 1, 2, installed, app + ".other", 2, installed), "wrong package");
+        check(!UpdateApkIdentity.matches(app, 1, 2, installed, app, 3, installed), "wrong archive version");
+        check(!UpdateApkIdentity.matches(app, 3, 2, installed, app, 2, installed), "no downgrade");
+        check(!UpdateApkIdentity.matches(app, 2, 2, installed, app, 2, installed), "no same-version install");
+        check(!UpdateApkIdentity.matches(app, 0, 2, installed, app, 2, installed), "unknown installed version");
+        check(!UpdateApkIdentity.matches(app, (1L << 32) + 1, 2, installed, app, 2, installed),
+                "no truncation of installed version");
+        check(!UpdateApkIdentity.matches(app, 1, 2, installed, app, (1L << 32) + 2, installed),
+                "no truncation of archive version");
+        check(!UpdateApkIdentity.matches(app, 1, 2, installed, app, 2, new byte[] {1, 2, 4}), "wrong certificate");
+        check(!UpdateApkIdentity.matches(app, 1, 2, null, app, 2, installed), "missing installed certificate");
+        check(!UpdateApkIdentity.matches(app, 1, 2, installed, app, 2, null), "missing archive certificate");
+        check(!UpdateApkIdentity.matches(app, 1, 2, new byte[0], app, 2, new byte[0]), "empty certificates");
+    }
+
     public static void main(String[] args) throws IOException {
+        checkApkIdentity();
         checkRawManifest();
         checkManifestFlow();
         check(UpdatePolicy.isNewer(1, 2), "newer version");
