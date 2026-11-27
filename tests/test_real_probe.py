@@ -256,6 +256,67 @@ class RealProbeTest(unittest.TestCase):
                 for private in ("fixture-", "https://", "ticket=", "opaque=", "Traceback"):
                     self.assertNotIn(private, output.getvalue())
 
+    def test_cli_full_manual_captcha_flow_stops_before_unlisted_get(self):
+        from urllib.parse import parse_qs, urlsplit
+        from mock_school.auth import _login_page
+
+        login = real_probe.AUTH_BASE + "/login"
+        captcha = real_probe.AUTH_BASE + "/getCaptcha.htl"
+        callback = real_probe.EAMS_BASE + "/ssoLogin.action?ticket=fixture-ticket"
+        blocked = real_probe.EAMS_BASE + "/fixture-unlisted?opaque=fixture-private"
+        image = b"fixture-image"
+        username, password, code = "fixture-user", "fixture-password", "fixture-code"
+        sent = []
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def transport(_adapter, request, **kwargs):
+                index = len(sent)
+                url = request.url.split("?", 1)[0]
+                sent.append((request.method, url))
+                self.assertTrue(kwargs["verify"])
+                if index == 0:
+                    return self.response(request, _login_page(captcha=True))
+                if index == 1:
+                    return self.response(request, image)
+                if index == 2:
+                    form = parse_qs(request.body)
+                    self.assertEqual(form["captcha"], [code])
+                    self.assertNotIn(password, request.body)
+                    self.assertEqual(parse_qs(urlsplit(request.url).query)["service"],
+                                     [real_probe.EAMS_BASE + "/ssoLogin.action"])
+                elif index != 3:
+                    self.fail("blocked request reached transport")
+                response = self.response(request)
+                response.status_code = 302
+                response._content_consumed = True
+                response.headers["Location"] = callback if index == 2 else blocked
+                return response
+
+            def enter_captcha(_prompt):
+                self.assertEqual((root / "raw/captcha.png").read_bytes(), image)
+                return code
+
+            with patch("requests.adapters.HTTPAdapter.send", autospec=True, side_effect=transport), \
+                    patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
+                    patch.object(real_probe, "DEFAULT_RAW_DIR", root / "raw"), \
+                    patch.object(real_probe, "DEFAULT_FIXTURE", root / "comparison/fixture.js"), \
+                    patch.object(real_probe, "DEFAULT_GOLDEN", root / "comparison/golden.json"), \
+                    patch.object(real_probe.time, "sleep"), \
+                    patch.object(real_probe.getpass, "getpass", side_effect=enter_captcha) as manual, \
+                    patch.object(real_probe, "_read_full_timetable") as timetable, \
+                    redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(real_probe.main([]), 9)
+            manual.assert_called_once()
+            timetable.assert_not_called()
+            self.assertFalse((root / "comparison").exists())
+        self.assertEqual(sent, [("GET", login), ("GET", captcha), ("POST", login),
+                                ("GET", callback.split("?", 1)[0])])
+        self.assertIn(real_probe.NETWORK_STEPS["handoff"] + "返回的下一跳", output.getvalue())
+        self.assertIn(real_probe.SAFETY_DIAGNOSTICS["get_target"], output.getvalue())
+        for private in (username, password, code, "fixture-ticket", "fixture-private", "https://", "Traceback"):
+            self.assertNotIn(private, output.getvalue())
+
     def test_adapter_enforces_three_second_gap(self):
         with tempfile.TemporaryDirectory() as temp:
             adapter = real_probe.ProbeAdapter(temp, min_interval=3, max_requests=8)
