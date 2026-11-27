@@ -8,8 +8,12 @@ import java.util.Map;
 final class UpdateManifest {
     private UpdateManifest() {}
 
+    static Candidate selectJson(byte[] bytes, int installedCode, String trustedHost) {
+        return select(UpdateManifestJson.decode(bytes), installedCode, trustedHost);
+    }
+
     /**
-     * The future JSON decoder must enforce a byte limit and reject duplicate keys before calling this.
+     * Call selectJson for raw, untrusted JSON.
      * A valid same/older version has no candidate; invalid data throws a fixed, non-sensitive error.
      */
     static Candidate select(Map<String, ?> fields, int installedCode, String trustedHost) {

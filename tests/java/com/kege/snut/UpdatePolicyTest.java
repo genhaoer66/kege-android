@@ -70,7 +70,44 @@ public final class UpdatePolicyTest {
         invalidManifest(bad, HOST);
     }
 
+    private static void invalidJson(byte[] bytes) {
+        try {
+            UpdateManifest.selectJson(bytes, 1, HOST);
+            throw new AssertionError("invalid JSON must not yield an update or no-update result");
+        } catch (IllegalArgumentException e) {
+            check("Invalid update JSON".equals(e.getMessage())
+                    || "Invalid update manifest or configuration".equals(e.getMessage()), "fixed JSON error");
+        }
+    }
+
+    private static void checkRawManifest() throws IOException {
+        String raw = "{\n\"notes\":\"测试\\n\\uD83D\\uDE00\\t\\\"\\/\",\"code\":2,\"version\":\"0.2.0\","
+                + "\"sha256\":\"" + SHA + "\",\"apk\":\"https://" + HOST + "/preview.apk\"}\r\n";
+        byte[] utf8 = raw.getBytes(StandardCharsets.UTF_8);
+        UpdateManifest.Candidate candidate = UpdateManifest.selectJson(utf8, 1, HOST);
+        check(candidate.code == 2 && candidate.notes.equals("测试\n😀\t\"/"), "strict UTF-8 and JSON escapes");
+        check(candidate.payloadMatchesManifest(bytes("abc"), 3), "raw manifest binds artifact digest");
+        check(UpdateManifest.selectJson(utf8, 2, HOST) == null, "raw manifest recognizes same version");
+        for (String invalid : new String[] {
+            "", "\ufeff" + raw, raw + "{}", "[" + raw + "]", raw.substring(0, raw.lastIndexOf('}')),
+            raw.replace("\"code\":2", "\"code\":2,\"code\":3"),
+            raw.replace("\"code\":2", "\"code\":2,\"\\u0063ode\":3"),
+            raw.replace("\"code\":2", "\"code\":02"), raw.replace("\"code\":2", "\"code\":2.0"),
+            raw.replace("\"code\":2", "\"code\":2e0"), raw.replace("\"code\":2", "\"code\":\"2\""),
+            raw.replace("\"code\":2", "\"code\":-2"), raw.replace("\"code\":2", "\"code\":2147483648"),
+            raw.replace("\"code\":2,", ""), raw.replace("\"code\":2", "\"unknown\":2"),
+            raw.replace("\"version\":\"0.2.0\"", "\"version\":null"), raw.replace("}", ",}"),
+            raw.replace("测试", "test\u0001"), raw.replace("测试", "\\x61"),
+            raw.replace("测试", "\\u00xz"), raw.replace("\\uDE00", "")
+        }) invalidJson(invalid.getBytes(StandardCharsets.UTF_8));
+        byte[] badUtf8 = utf8.clone();
+        badUtf8[badUtf8.length - 1] = (byte) 0xff;
+        invalidJson(badUtf8);
+        invalidJson(new byte[UpdateManifestJson.MAX_BYTES + 1]);
+    }
+
     public static void main(String[] args) throws IOException {
+        checkRawManifest();
         checkManifestFlow();
         check(UpdatePolicy.isNewer(1, 2), "newer version");
         check(!UpdatePolicy.isNewer(1, 1) && !UpdatePolicy.isNewer(3, 1), "same version or downgrade");
