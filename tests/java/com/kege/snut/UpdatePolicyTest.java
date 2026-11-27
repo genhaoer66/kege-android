@@ -199,11 +199,41 @@ public final class UpdatePolicyTest {
         checkEmpty(cache);
     }
 
+    private static void checkAbandonedStages(UpdateManifest.Candidate candidate, Path cache) throws IOException {
+        Path directory = UpdateApkStaging.dedicatedDirectory(cache.toFile());
+        Path unrelated = Files.createFile(directory.resolve("keep.txt"));
+        Path outside = Files.createFile(cache.resolve("kege-update-123.apk"));
+        Path subdir = Files.createDirectory(directory.resolve("kege-update-456.apk"));
+        try (UpdateApkStaging.VerifiedApk abandoned =
+                     UpdateApkStaging.stage(directory.toFile(), bytes("abc"), candidate, 3, file -> true)) {
+            Path staged = abandoned.file().toPath();
+            check(Files.exists(staged), "fixture contains a stage from prior process");
+            UpdateApkStaging.pruneAbandoned(cache.toFile());
+            UpdateApkStaging.pruneAbandoned(cache.toFile());
+            check(!Files.exists(staged), "abandoned APK is removed on next startup");
+            check(Files.exists(unrelated) && Files.exists(outside) && Files.isDirectory(subdir),
+                    "do not delete other files or directories");
+        }
+        Files.delete(unrelated);
+        Files.delete(outside);
+        Files.delete(subdir);
+        Files.delete(directory);
+        Files.createFile(directory);
+        try {
+            UpdateApkStaging.pruneAbandoned(cache.toFile());
+            throw new AssertionError("non-directory staging path must be rejected");
+        } catch (IOException expected) { /* rejected */ }
+        check(Files.isRegularFile(directory), "invalid staging path was not removed");
+        Files.delete(directory);
+        checkEmpty(cache);
+    }
+
     public static void main(String[] args) throws IOException {
         checkApkIdentity();
         UpdateManifest.Candidate candidate = checkRawManifest();
         checkStaging(candidate, Paths.get(args[0]));
         checkReadLease(candidate, Paths.get(args[0]));
+        checkAbandonedStages(candidate, Paths.get(args[0]));
         checkManifestFlow();
         check(UpdatePolicy.isNewer(1, 2), "newer version");
         check(!UpdatePolicy.isNewer(1, 1) && !UpdatePolicy.isNewer(3, 1), "same version or downgrade");

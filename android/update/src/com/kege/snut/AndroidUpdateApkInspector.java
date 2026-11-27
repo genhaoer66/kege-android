@@ -18,7 +18,8 @@ final class AndroidUpdateApkInspector {
     static UpdateApkStaging.VerifiedApk stageCandidate(Context context, InputStream bytes,
             UpdateManifest.Candidate candidate, long limit) throws IOException {
         if (context == null) return null;
-        return UpdateApkStaging.stage(context.getCacheDir(), bytes, candidate, limit,
+        File directory = UpdateApkStaging.dedicatedDirectory(context.getCacheDir()).toFile();
+        return UpdateApkStaging.stage(directory, bytes, candidate, limit,
                 apk -> matchesInstalledApp(context, apk, candidate));
     }
 

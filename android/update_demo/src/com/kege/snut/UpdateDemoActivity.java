@@ -41,6 +41,10 @@ public final class UpdateDemoActivity extends Activity {
 
     private void checkCandidate() {
         if (pending) return;
+        if (!((UpdateDemoApplication) getApplication()).isUpdateCacheReady()) {
+            finishCheck("无法清理更新暂存目录");
+            return;
+        }
         if (!getPackageManager().canRequestPackageInstalls()) {
             finishCheck("系统尚未允许此测试应用安装未知应用");
             return;

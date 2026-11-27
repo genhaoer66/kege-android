@@ -4,12 +4,40 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 
 /** Stages and checks exactly one file, without exposing it to other apps. */
 final class UpdateApkStaging {
     private UpdateApkStaging() {}
+
+    static Path dedicatedDirectory(File privateCache) throws IOException {
+        Path directory = privateCache.toPath().resolve("kege-update-staging");
+        try {
+            Files.createDirectory(directory);
+        } catch (FileAlreadyExistsException exists) {
+            if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("Invalid update cache directory");
+            }
+        }
+        return directory;
+    }
+
+    /** Called once at process startup, before any handoff or stage is active. */
+    static void pruneAbandoned(File privateCache) throws IOException {
+        Path directory = dedicatedDirectory(privateCache);
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
+            for (Path file : files) {
+                if (file.getFileName().toString().matches("kege-update-[0-9]+\\.apk")
+                        && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.deleteIfExists(file);
+                }
+            }
+        }
+    }
 
     interface IdentityCheck {
         boolean matches(File stagedFile);
