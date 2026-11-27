@@ -149,7 +149,17 @@ class ProbeSafetyError(ProbeError):
     def __init__(self, reason="generic"):
         self.reason = reason if reason in SAFETY_DIAGNOSTICS else "generic"
         self.stage = None
+        self.redirect_from = None
         super(ProbeSafetyError, self).__init__(self.reason)
+
+
+class ProbeSession(requests.Session):
+    """Label a redirect hop without keeping its Location or changing how it is sent."""
+
+    def rebuild_method(self, prepared_request, response):
+        super(ProbeSession, self).rebuild_method(prepared_request, response)
+        # requests copies the PreparedRequest for each hop and calls this before send.
+        prepared_request._probe_redirect_from = _network_step(response.request)
 
 
 class ProbeConfig(object):
@@ -199,7 +209,11 @@ class ProbeAdapter(ThrottledAdapter):
         super(ProbeAdapter, self).__init__(min_interval=0, max_retries=0)
 
     def send(self, request, **kwargs):
-        self._assert_read_only(request)
+        try:
+            self._assert_read_only(request)
+        except ProbeSafetyError as exc:
+            exc.redirect_from = getattr(request, "_probe_redirect_from", None)
+            raise
         with self._probe_lock:
             if self.stopped:
                 raise ProbeThrottle("probe stopped")
@@ -369,6 +383,10 @@ def _build_client(username, password, raw_dir):
 
     config = ProbeConfig(username, password, raw_dir)
     client = LoginClient(config)
+    default_session = client.session
+    client.session = ProbeSession()
+    client.session.headers.update(default_session.headers)
+    default_session.close()
     adapter = ProbeAdapter(
         raw_dir,
         secret_values=(username, password),
@@ -773,6 +791,9 @@ def main(argv=None):
     except ProbeSafetyError as exc:
         phase = "\u8bfe\u8868\u8bfb\u53d6" if exc.stage == "timetable" else "\u8ba4\u8bc1"
         detail = SAFETY_DIAGNOSTICS.get(exc.reason, SAFETY_DIAGNOSTICS["generic"])
+        if exc.redirect_from is not None:
+            source = NETWORK_STEPS.get(exc.redirect_from, NETWORK_STEPS["unknown"])
+            detail = "{}返回的下一跳：{}".format(source, detail)
         print("{}\u9636\u6bb5\u5b89\u5168\u68c0\u67e5\u672a\u901a\u8fc7\uff1a{}\uff1b\u672c\u8f6e\u5df2\u505c\u6b62".format(phase, detail))
         return 9
     except ProbeStageFailure as exc:

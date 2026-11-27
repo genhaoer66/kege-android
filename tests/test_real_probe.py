@@ -215,6 +215,47 @@ class RealProbeTest(unittest.TestCase):
             self.assertEqual(adapter.request_count, 0)
 
 
+    def test_synthetic_auth_redirect_reports_the_immediate_source_without_sending_blocked_get(self):
+        login = real_probe.AUTH_BASE + "/login"
+        callback = real_probe.EAMS_BASE + "/ssoLogin.action?ticket=fixture-ticket"
+        blocked = real_probe.EAMS_BASE + "/fixture-unlisted?opaque=fixture-private"
+        form = {
+            "username": "fixture-user", "password": "fixture-pass", "_eventId": "submit",
+            "cllt": "userNameLogin", "dllt": "generalLogin", "lt": "fixture-lt",
+            "execution": "fixture-execution", "_encoded": "false", "captcha": "fixture-code",
+        }
+        for via_callback, expected_source in ((False, "login_post"), (True, "handoff")):
+            with self.subTest(via_callback=via_callback), tempfile.TemporaryDirectory() as temp:
+                client = real_probe._build_client(form["username"], form["password"], Path(temp))
+                sent = []
+
+                def transport(_adapter, request, **_kwargs):
+                    sent.append((request.method, request.url))
+                    response = self.response(request)
+                    response.status_code = 302
+                    response._content_consumed = True
+                    response.headers["Location"] = callback if via_callback and request.url == login else blocked
+                    return response
+
+                output = io.StringIO()
+                with client.session, patch("requests.adapters.HTTPAdapter.send", autospec=True,
+                                           side_effect=transport), patch.object(real_probe.time, "sleep"), \
+                        patch.dict(os.environ, {"SNUT_USER": form["username"], "SNUT_PASS": form["password"]}), \
+                        patch.object(real_probe, "run_probe", side_effect=lambda *_, **__: client.session.post(login, data=form)), \
+                        redirect_stdout(output):
+                    self.assertEqual(real_probe.main([]), 9)
+                    with self.assertRaises(real_probe.ProbeSafetyError) as direct:
+                        client.session.get(blocked)
+                    self.assertIsNone(direct.exception.redirect_from)
+
+                expected = [("POST", login)] + ([("GET", callback)] if via_callback else [])
+                self.assertEqual(sent, expected)
+                self.assertEqual(client._probe_adapter.request_count, len(expected))
+                self.assertIn(real_probe.NETWORK_STEPS[expected_source] + "返回的下一跳", output.getvalue())
+                self.assertIn(real_probe.SAFETY_DIAGNOSTICS["get_target"], output.getvalue())
+                for private in ("fixture-", "https://", "ticket=", "opaque=", "Traceback"):
+                    self.assertNotIn(private, output.getvalue())
+
     def test_adapter_enforces_three_second_gap(self):
         with tempfile.TemporaryDirectory() as temp:
             adapter = real_probe.ProbeAdapter(temp, min_interval=3, max_requests=8)
