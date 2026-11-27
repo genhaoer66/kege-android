@@ -7,13 +7,22 @@ import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 
 /** Android metadata gate only. Does not verify the manifest digest, grant a URI or install anything. */
 final class AndroidUpdateApkInspector {
     private AndroidUpdateApkInspector() {}
 
-    /** Call on a background thread with a completely downloaded, app-private staged file. */
-    static boolean matchesInstalledApp(Context context, File stagedApk, UpdateManifest.Candidate candidate) {
+    /** Background-thread entry point; no external path or filename can be supplied. */
+    static UpdateApkStaging.VerifiedApk stageCandidate(Context context, InputStream bytes,
+            UpdateManifest.Candidate candidate, long limit) throws IOException {
+        if (context == null) return null;
+        return UpdateApkStaging.stage(context.getCacheDir(), bytes, candidate, limit,
+                apk -> matchesInstalledApp(context, apk, candidate));
+    }
+
+    private static boolean matchesInstalledApp(Context context, File stagedApk, UpdateManifest.Candidate candidate) {
         if (context == null || stagedApk == null || candidate == null) return false;
         try {
             if (!stagedApk.isFile()) return false;

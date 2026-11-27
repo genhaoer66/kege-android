@@ -1,12 +1,19 @@
 package com.kege.snut;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 public final class UpdatePolicyTest {
     private static final String HOST = "updates.example.invalid";
@@ -80,7 +87,7 @@ public final class UpdatePolicyTest {
         }
     }
 
-    private static void checkRawManifest() throws IOException {
+    private static UpdateManifest.Candidate checkRawManifest() throws IOException {
         String raw = "{\n\"notes\":\"测试\\n\\uD83D\\uDE00\\t\\\"\\/\",\"code\":2,\"version\":\"0.2.0\","
                 + "\"sha256\":\"" + SHA + "\",\"apk\":\"https://" + HOST + "/preview.apk\"}\r\n";
         byte[] utf8 = raw.getBytes(StandardCharsets.UTF_8);
@@ -104,6 +111,7 @@ public final class UpdatePolicyTest {
         badUtf8[badUtf8.length - 1] = (byte) 0xff;
         invalidJson(badUtf8);
         invalidJson(new byte[UpdateManifestJson.MAX_BYTES + 1]);
+        return candidate;
     }
 
     private static void checkApkIdentity() {
@@ -126,9 +134,49 @@ public final class UpdatePolicyTest {
         check(!UpdateApkIdentity.matches(app, 1, 2, new byte[0], app, 2, new byte[0]), "empty certificates");
     }
 
+    private static void checkEmpty(Path cache) throws IOException {
+        try (Stream<Path> files = Files.list(cache)) {
+            check(!files.findAny().isPresent(), "failed or closed stage leaves no file");
+        }
+    }
+
+    private static void checkStaging(UpdateManifest.Candidate candidate, Path cache) throws IOException {
+        File dir = cache.toFile();
+        AtomicReference<File> inspected = new AtomicReference<>();
+        UpdateApkStaging.IdentityCheck verifier = file -> { inspected.set(file); return true; };
+        check(UpdateApkStaging.stage(dir, bytes("abx"), candidate, 3, verifier) == null, "bad digest");
+        check(UpdateApkStaging.stage(dir, bytes("abcd"), candidate, 3, verifier) == null, "too large");
+        check(UpdateApkStaging.stage(dir, bytes(""), candidate, 3, verifier) == null, "empty input");
+        check(inspected.get() == null, "bad payload never reaches identity inspection");
+        checkEmpty(cache);
+        check(UpdateApkStaging.stage(dir, bytes("abc"), candidate, 3, file -> false) == null,
+                "valid digest but invalid identity leaves no usable APK");
+        checkEmpty(cache);
+        try {
+            UpdateApkStaging.stage(dir, new InputStream() {
+                @Override public int read() throws IOException { throw new IOException("fixture interrupted"); }
+            }, candidate, 3, verifier);
+            throw new AssertionError("I/O failure must propagate");
+        } catch (IOException expected) { /* rejected */ }
+        checkEmpty(cache);
+        UpdateApkStaging.VerifiedApk verified = UpdateApkStaging.stage(dir, bytes("abc"), candidate, 3, verifier);
+        check(verified != null, "valid payload and identity");
+        try (UpdateApkStaging.VerifiedApk owned = verified) {
+            File file = owned.file();
+            check(file.equals(inspected.get()) && file.getParentFile().equals(dir), "same private staged file");
+            check(Arrays.equals(Files.readAllBytes(file.toPath()), new byte[] {97, 98, 99}), "unchanged staged payload");
+        }
+        checkEmpty(cache);
+        verified.close();
+        try {
+            verified.file();
+            throw new AssertionError("closed staged file must not be accessible");
+        } catch (IllegalStateException expected) { /* closed */ }
+    }
+
     public static void main(String[] args) throws IOException {
         checkApkIdentity();
-        checkRawManifest();
+        checkStaging(checkRawManifest(), Paths.get(args[0]));
         checkManifestFlow();
         check(UpdatePolicy.isNewer(1, 2), "newer version");
         check(!UpdatePolicy.isNewer(1, 1) && !UpdatePolicy.isNewer(3, 1), "same version or downgrade");

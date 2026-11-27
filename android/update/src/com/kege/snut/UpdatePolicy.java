@@ -9,7 +9,7 @@ import java.security.NoSuchAlgorithmException;
 
 /** Offline checks for the future updater. This class does not download or install anything. */
 final class UpdatePolicy {
-    private static final long MAX_APK_BYTES = 128L * 1024 * 1024;
+    static final long MAX_APK_BYTES = 128L * 1024 * 1024;
 
     private UpdatePolicy() {}
 

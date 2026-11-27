@@ -27,8 +27,11 @@ class UpdatePolicyTests(unittest.TestCase):
                             str(UPDATE / "UpdateManifest.java"),
                             str(UPDATE / "UpdateManifestJson.java"),
                             str(UPDATE / "UpdateApkIdentity.java"),
+                            str(UPDATE / "UpdateApkStaging.java"),
                             str(ROOT / "tests/java/com/kege/snut/UpdatePolicyTest.java")], check=True)
-            subprocess.run([java, "-cp", build, "com.kege.snut.UpdatePolicyTest"], check=True)
+            cache = pathlib.Path(build) / "cache"
+            cache.mkdir()
+            subprocess.run([java, "-cp", build, "com.kege.snut.UpdatePolicyTest", str(cache)], check=True)
 
     def test_android_apk_inspector_compiles_against_sdk_34(self):
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
