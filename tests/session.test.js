@@ -6,6 +6,7 @@ const path = require("node:path");
 const {webcrypto} = require("node:crypto");
 const {test} = require("node:test");
 const {SessionClient, SessionError, parseLoginPage} = require("../web/native/session.js");
+const {NativeApi} = require("../web/native/api.js");
 
 const page = "<form><input id='cllt' value='fidoLogin'></form>" +
   "<form><input id='cllt' value='userNameLogin'><input id='execution' value='fixture-execution'>" +
@@ -241,3 +242,57 @@ test("login success must match the configured EAMS origin including port", async
     return error.code === "AUTH_REJECTED";
   });
 });
+
+for (const eamsProtocol of ["https:", "http:"]) {
+  test(`observed two-hop CAS callback fails closed with ${eamsProtocol} EAMS configuration`, async function () {
+    const callback = "http://eams.example.invalid/eams/ssoLogin.action";
+    const ticket = "fixture-cas-sensitive-marker";
+    const calls = [];
+    const client = new SessionClient({
+      authBase: "https://auth.example.invalid/authserver",
+      eamsBase: `${eamsProtocol}//eams.example.invalid/eams`,
+      minIntervalMs: 0, crypto: webcrypto,
+      async request({method, url}) {
+        const target = new URL(url);
+        calls.push([method, target.protocol, target.pathname, target.searchParams.has("ticket")]);
+        if (method === "GET" && target.pathname === "/authserver/login") {
+          return {status: 200, url, body: page};
+        }
+        if (method === "POST" && target.pathname === "/authserver/login") {
+          return {status: 302, url, headers: {Location: `${callback}?ticket=${ticket}`}};
+        }
+        if (method === "GET" && target.pathname === "/eams/ssoLogin.action") {
+          return {status: 302, url, headers: {
+            Location: target.searchParams.has("ticket") ? callback : "/eams/homeExt.action"
+          }};
+        }
+        assert.fail("unexpected upstream request");
+      }
+    });
+    const cached = Object.freeze({semesterId: "fixture-term", updatedAt: "2026-11-24T08:00:00Z"});
+    const api = new NativeApi({session: client, semesterId: cached.semesterId, autoRestore: false, store: {
+      async loadSnapshot() { return cached; },
+      async saveSnapshot() { assert.fail("must not overwrite the local timetable"); },
+      async saveCredentials() { assert.fail("must not persist credentials after failed login"); },
+      async clear() { assert.fail("must not delete the local timetable"); }
+    }});
+    const result = await api.handle("/api/login", {username: "fixture-user", password: "fixture-password"}, "POST");
+    assert.deepEqual(result, {status: 502, body: {code: "UPSTREAM_FAILED", error: "认证重定向目标不在只读白名单"}});
+    assert.equal(api.authenticated, false);
+    assert.equal(api.pendingCredentials, null);
+    assert.deepEqual(await api.handle("/api/timetable", null, "GET"), {
+      status: 200, body: {...cached, stale: true}
+    });
+    const authCalls = [
+      ["GET", "https:", "/authserver/login", false],
+      ["POST", "https:", "/authserver/login", false]
+    ];
+    // The HTTPS configuration blocks before sending a ticket over HTTP. The
+    // legacy HTTP test configuration reproduces both hops but never sends the
+    // homepage request; it must not be mistaken for protected transport.
+    assert.deepEqual(calls, eamsProtocol === "https:" ? authCalls : authCalls.concat([
+      ["GET", "http:", "/eams/ssoLogin.action", true],
+      ["GET", "http:", "/eams/ssoLogin.action", false]
+    ]));
+  });
+}
