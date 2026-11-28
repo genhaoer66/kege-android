@@ -16,6 +16,7 @@ import java.net.CookiePolicy;
 import java.net.CookieStore;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashSet;
@@ -31,10 +32,13 @@ import java.util.concurrent.Executors;
  * stay in JavaScript so the browser and Android clients share one protocol layer.
  */
 public final class NativeBridge {
+    static final int USB_AUTH_PORT = 19443;
+    static final int USB_EAMS_PORT = 19080;
     private static final int TIMEOUT_MS = 60_000;
     private final WebView web;
     private final String userAgent;
     private final Set<String> allowedHosts;
+    private final boolean usbFixture;
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
 
     public NativeBridge(WebView web) {
@@ -47,7 +51,12 @@ public final class NativeBridge {
 
     /** In-memory mode is used by the user-operated T-04 probe so interrupted tests retain no session. */
     public NativeBridge(WebView web, Set<String> allowedHosts, boolean persistCookies) {
+        this(web, allowedHosts, persistCookies, false);
+    }
+
+    public NativeBridge(WebView web, Set<String> allowedHosts, boolean persistCookies, boolean usbFixture) {
         this.web = web;
+        this.usbFixture = usbFixture;
         this.userAgent = web.getSettings().getUserAgentString();
         this.allowedHosts = new HashSet<>();
         if (allowedHosts != null) {
@@ -82,7 +91,12 @@ public final class NativeBridge {
             if (!allowedHosts.contains(target.getHost().toLowerCase(Locale.ROOT))) {
                 throw new IOException("Request host is not allowed");
             }
-            connection = (HttpURLConnection) target.openConnection();
+            if (usbFixture && !("https".equals(target.getProtocol()) && "127.0.0.1".equals(target.getHost())
+                    && (target.getPort() == USB_AUTH_PORT || target.getPort() == USB_EAMS_PORT)
+                    && target.getUserInfo() == null && target.getRef() == null)) {
+                throw new IOException("USB fixture origin is not allowed");
+            }
+            connection = (HttpURLConnection) (usbFixture ? target.openConnection(Proxy.NO_PROXY) : target.openConnection());
             connection.setConnectTimeout(TIMEOUT_MS);
             connection.setReadTimeout(TIMEOUT_MS);
             connection.setInstanceFollowRedirects(false);

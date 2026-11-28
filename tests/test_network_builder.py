@@ -47,6 +47,15 @@ class NetworkBuilderTests(unittest.TestCase):
         self.assertIn('src="/data/periods.js"', html)
         self.assertIn('src="/data/timetable.js"', html)
 
+    def test_usb_fixture_uses_its_own_sync_button_and_no_editable_credentials(self):
+        usb, mock, probe = network_index(usb=True), network_index(), network_index(t04=True)
+        for field in ("username", "password"):
+            self.assertIn(f'id="login-{field}" type="hidden"', usb)
+            self.assertNotIn(f'for="login-{field}"', usb)
+        self.assertIn('id="usb-fixture-sync"', usb)
+        self.assertNotIn('id="usb-fixture-sync"', mock)
+        self.assertNotIn('id="usb-fixture-sync"', probe)
+
     def test_t04_build_rejects_http_before_toolchain_access(self):
         with patch.dict(os.environ, {
             "KEGE_T04_AUTH_BASE": "https://authserver.snut.edu.cn/authserver",

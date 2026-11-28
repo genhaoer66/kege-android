@@ -13,6 +13,7 @@
   var currentWeek = /^[1-9][0-9]?$/.test(weekText) ? Number(weekText) : null;
   var probeOnly = query.get("probeOnly") === "1";
   var challenge = null;
+  var usbSync = document.getElementById("usb-fixture-sync");
 
   function showOnly(id) {
     ["boot", "fatal", "login", "app"].forEach(function (name) {
@@ -54,10 +55,11 @@
       warning.hidden = false;
       warning.textContent = probeOnly ?
         "仅在你确认后连接学校系统；不会保存账号密码，成功后清理临时 Cookie" :
-        "本包仅连接模拟器本机测试服务，请勿输入真实账号或密码";
+        usbSync ? "仅通过 USB 连接本机测试服务，使用内置虚构账号" :
+          "本包仅连接模拟器本机测试服务，请勿输入真实账号或密码";
     }
     var title = document.getElementById("login-title");
-    if (title) title.textContent = probeOnly ? "T-04 手动验证" : "本机模拟登录";
+    if (title) title.textContent = probeOnly ? "T-04 手动验证" : (usbSync ? "USB 真机同步测试" : "本机模拟登录");
     setError("");
     if (result && result.body && result.body.needCaptcha) showCaptcha(result.body);
     else if (!challenge) setBusy(false);
@@ -89,6 +91,11 @@
     return;
   }
 
+  if (usbSync) usbSync.addEventListener("click", function () {
+    if (usbSync.disabled || typeof window.KegeAppReload !== "function") return;
+    usbSync.disabled = true;
+    window.KegeAppReload().finally(function () { usbSync.disabled = false; });
+  });
   var form = document.getElementById("login-form");
   if (!form) return;
   form.addEventListener("submit", function (event) {

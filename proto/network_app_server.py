@@ -77,7 +77,7 @@ class LocalFixtureHandler(BaseHTTPRequestHandler):
             return
         if self.server.is_auth and path == "/authserver/login":
             service = parse_qs(urlsplit(self.path).query).get("service", [""])[0]
-            if _cookie(self, "CASTGC") == "fixture-cas" and service:
+            if _cookie(self, "CASTGC") == "fixture-cas" and service == self.server.eams_service:
                 self.server.state.silent_sso_checks += 1
                 print("FIXTURE AUTH silent SSO", flush=True)
                 location = service + ("&" if "?" in service else "?") + "ticket=fixture-ticket"
@@ -132,7 +132,7 @@ class LocalFixtureHandler(BaseHTTPRequestHandler):
                  form.get("cllt", [""])[0] == "userNameLogin" and
                  form.get("dllt", [""])[0] == "generalLogin" and
                  form.get("execution", [""])[0] == "fixture-execution" and
-                 service.startswith("http://10.0.2.2:"))
+                 service == self.server.eams_service)
         if not valid:
             _send(self, 200, _login_page(self.server.captcha_required, "用户名或密码错误"))
             return
@@ -178,15 +178,21 @@ class EamsHandler(LocalFixtureHandler):
         _send(self, 200, FIXTURE.read_bytes(), "application/javascript; charset=utf-8")
 
 
+USB_AUTH_PORT = 19443
+USB_EAMS_PORT = 19080
+
+
 @contextmanager
-def running(cert, key, captcha_required=False):
+def running(cert, key, captcha_required=False, *, usb=False):
     tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
     tls_context.load_cert_chain(str(cert), str(key))
     with ExitStack() as cleanup:
         state = FixtureState(captcha_required)
-        auth = cleanup.enter_context(LocalOnlyServer(("127.0.0.1", 0), LocalFixtureHandler))
-        eams = cleanup.enter_context(LocalOnlyServer(("127.0.0.1", 0), EamsHandler))
+        auth = cleanup.enter_context(LocalOnlyServer(("127.0.0.1", USB_AUTH_PORT if usb else 0), LocalFixtureHandler))
+        eams = cleanup.enter_context(LocalOnlyServer(("127.0.0.1", USB_EAMS_PORT if usb else 0), EamsHandler))
+        auth.eams_service = "{}:{}/eams/ssoLogin.action".format(
+            "https://127.0.0.1" if usb else "http://10.0.2.2", eams.server_port)
         auth.is_auth = True
         auth.captcha_required = captcha_required
         auth.state = state
@@ -194,6 +200,8 @@ def running(cert, key, captcha_required=False):
         eams.captcha_required = captcha_required
         eams.state = state
         auth.socket = tls_context.wrap_socket(auth.socket, server_side=True)
+        if usb:
+            eams.socket = tls_context.wrap_socket(eams.socket, server_side=True)
         workers = []
         for server in (auth, eams):
             worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)

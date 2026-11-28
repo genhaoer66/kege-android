@@ -13,6 +13,7 @@ from probe_certificates import create_certificates
 ROOT = Path(__file__).resolve().parents[1]
 MOCK_APP = ROOT / "android/network_app"
 T04_APP = ROOT / "android/t04_app"
+USB_APP = ROOT / "android/usb_fixture"
 NETWORK_SOURCES = sorted((ROOT / "android/network/src").rglob("*.java")) + sorted(
     (MOCK_APP / "src").rglob("*.java")
 ) + sorted((ROOT / "android/src").glob("com/kege/snut/CalendarShare*.java"))
@@ -38,7 +39,7 @@ def json_string(value):
     return json.dumps(value, ensure_ascii=True)
 
 
-def network_index(t04=False):
+def network_index(t04=False, usb=False):
     if t04:
         return (ROOT / "web/native/t04_login.html").read_text(encoding="utf-8")
     source = (ROOT / "web/index.html").read_text(encoding="utf-8")
@@ -50,9 +51,19 @@ def network_index(t04=False):
     if marker not in source or boot_marker not in source:
         raise SystemExit("web/index.html injection marker is missing")
     source = "\n".join(line for line in source.split("\n") if not any(marker in line for marker in (" data-grade-preview>", " data-profile-preview>", ' data-about-preview="offline"')))
+    if usb:
+        login = "\n".join(line for line in login.split("\n") if not line.startswith(
+            ('<label for="login-username"', '<label for="login-password"')))
+        login = login.replace('<p id="login-error"',
+            '<input id="login-username" type="hidden" value="fixture-user">'
+            '<input id="login-password" type="hidden" value="fixturepass">\n<p id="login-error"', 1)
+        source = source.replace('<p id="bar-update">离线样例</p>',
+            '<p id="bar-update">USB 虚构课表</p><button id="usb-fixture-sync" class="secondary" type="button">同步测试课表</button>', 1)
     source = source.replace(boot_marker, login + "\n" + boot_marker, 1)
     source = source.replace(marker, scripts + "\n" + marker, 1)
-    if t04:
+    if usb:
+        source = source.replace("<title>课格 · 离线样例</title>", "<title>课格 · USB 同步测试</title>")
+    elif t04:
         source = source.replace("<title>课格 · 离线样例</title>", "<title>课格 · T-04 手动验证</title>")
         source = source.replace('<p id="bar-update">离线样例</p>', '<p id="bar-update">手动验证</p>')
     else:
@@ -74,6 +85,7 @@ def t04_endpoints():
 
 def build(variant):
     is_t04 = variant == "t04"
+    is_usb = variant == "usb"
     endpoints = t04_endpoints() if is_t04 else ("", "")
     sdk = Path(os.environ["ANDROID_HOME"])
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
@@ -87,9 +99,9 @@ def build(variant):
     if any(not item.is_file() for item in required):
         raise SystemExit("Android network build toolchain is incomplete")
 
-    state = ROOT / ("build/t04-app" if is_t04 else "build/network-app")
-    output = ROOT / ("dist/kege-t04-test.apk" if is_t04 else "dist/kege-network.apk")
-    app_root = T04_APP if is_t04 else MOCK_APP
+    state = ROOT / ("build/t04-app" if is_t04 else "build/usb-fixture" if is_usb else "build/network-app")
+    output = ROOT / ("dist/kege-t04-test.apk" if is_t04 else "dist/kege-usb-fixture.apk" if is_usb else "dist/kege-network.apk")
+    app_root = T04_APP if is_t04 else USB_APP if is_usb else MOCK_APP
     build_root = (ROOT / "build").resolve()
     if state.exists() or state.is_symlink():
         if state.resolve().parent != build_root or state.is_symlink():
@@ -102,10 +114,10 @@ def build(variant):
         cert_dir = state / "certs"
         cert_dir.mkdir()
         ca_cert, server_cert, server_key = create_certificates(
-            cert_dir, os.environ.get("OPENSSL", "openssl"))
+            cert_dir, os.environ.get("OPENSSL", "openssl"), host="127.0.0.1" if is_usb else "10.0.2.2")
 
-    key = ROOT / ("build/t04-debug.jks" if is_t04 else "build/network-debug.jks")
-    alias = "keget04" if is_t04 else "kegenetwork"
+    key = ROOT / ("build/t04-debug.jks" if is_t04 else "build/usb-fixture-debug.jks" if is_usb else "build/network-debug.jks")
+    alias = "keget04" if is_t04 else "kegeusbfixture" if is_usb else "kegenetwork"
     if not key.exists():
         run(keytool, "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass", "android",
             "-alias", alias, "-dname", "CN=Kege {} Fixture".format(alias), "-keyalg", "RSA",
@@ -117,7 +129,7 @@ def build(variant):
             "assets", "gen", "classes", "dex", "res"))
         for directory in (assets, generated, classes, dex, resources):
             directory.mkdir()
-        write_text(assets / "index.html", network_index(is_t04))
+        write_text(assets / "index.html", network_index(is_t04, is_usb))
         asset_names = ["index.html", "style.css", "favicon.svg"] if is_t04 else PREVIEW_ASSETS
         for name in asset_names:
             if name != "index.html":
@@ -129,7 +141,10 @@ def build(variant):
             destination.parent.mkdir(exist_ok=True)
             shutil.copyfile(ROOT / "web/native" / name, destination)
 
-        shutil.copytree(app_root / "res", resources, dirs_exist_ok=True)
+        shutil.copytree((MOCK_APP if is_usb else app_root) / "res", resources, dirs_exist_ok=True)
+        if is_usb:
+            shutil.copyfile(USB_APP / "network_security_config.xml.template",
+                            resources / "xml/network_security_config.xml")
         if is_t04:
             template = app_root / "network_security_config.xml.template"
             policy = template.read_text(encoding="utf-8")
@@ -164,9 +179,9 @@ def build(variant):
         run(java, "-jar", signer, "verify", "--verbose", signed)
 
         permissions = subprocess.check_output([str(aapt), "dump", "permissions", str(signed)], encoding="utf-8")
-        package = "com.kege.snut.t04test" if is_t04 else "com.kege.snut.network"
+        package = "com.kege.snut.t04test" if is_t04 else "com.kege.snut.usbfixture" if is_usb else "com.kege.snut.network"
         expected_permissions = ["package: " + package, "uses-permission: name='android.permission.INTERNET'"]
-        if not is_t04:
+        if not is_t04 and not is_usb:
             expected_permissions += ["uses-permission: name='android.permission." + name + "'"
                                      for name in REMINDER_PERMISSIONS]
         if sorted(permissions.splitlines()) != sorted(expected_permissions):
@@ -186,7 +201,7 @@ def build(variant):
         shutil.copyfile(signed, output)
 
     print("PASS isolated {} APK build: signed, assets and permission boundary verified".format(
-        "T-04 manual validation" if is_t04 else "network mock"))
+        "T-04 manual validation" if is_t04 else "USB fixture" if is_usb else "network mock"))
     if not is_t04:
         print("TLS fixture certificate:", server_cert)
         print("TLS fixture private key:", server_key)
@@ -198,5 +213,5 @@ def build(variant):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=("mock", "t04"), default="mock")
+    parser.add_argument("--variant", choices=("mock", "t04", "usb"), default="mock")
     build(parser.parse_args().variant)

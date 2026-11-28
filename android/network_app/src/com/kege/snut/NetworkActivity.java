@@ -47,6 +47,7 @@ public final class NetworkActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
         boolean t04Mode = "com.kege.snut.t04test".equals(getPackageName());
+        boolean usbFixture = "com.kege.snut.usbfixture".equals(getPackageName());
         String authBase;
         String eamsBase;
         Set<String> allowedHosts = new HashSet<>();
@@ -56,6 +57,10 @@ public final class NetworkActivity extends Activity {
             eamsBase = T04Config.EAMS_BASE;
             allowedHosts.add(Uri.parse(authBase).getHost());
             allowedHosts.add(Uri.parse(eamsBase).getHost());
+        } else if (usbFixture) {
+            authBase = "https://127.0.0.1:" + NativeBridge.USB_AUTH_PORT + "/authserver";
+            eamsBase = "https://127.0.0.1:" + NativeBridge.USB_EAMS_PORT + "/eams";
+            allowedHosts.add("127.0.0.1");
         } else {
             String authPort = validPort(extra("authPort", "9443"), "9443");
             String eamsPort = validPort(extra("eamsPort", "9080"), "9080");
@@ -63,17 +68,17 @@ public final class NetworkActivity extends Activity {
             eamsBase = "http://10.0.2.2:" + eamsPort + "/eams";
             allowedHosts.add("10.0.2.2");
         }
-        bridge = t04Mode ? new NativeBridge(web, allowedHosts, false) : new NativeBridge(web, allowedHosts);
+        bridge = new NativeBridge(web, allowedHosts, !t04Mode, usbFixture);
         web.addJavascriptInterface(bridge, "NativeBridge");
-        if (!t04Mode) web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
-        if (!t04Mode && "1".equals(extra("testClearCookies", "0"))) {
+        if (!t04Mode && !usbFixture) web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
+        if (!t04Mode && !usbFixture && "1".equals(extra("testClearCookies", "0"))) {
             // Emulator-only recovery test hook; not present in the T-04 variant.
             bridge.clearCookies();
         }
         if (!t04Mode) {
             NativeStorageBridge storage = new NativeStorageBridge(this);
             web.addJavascriptInterface(storage, "NativeStorage");
-            web.addJavascriptInterface(new ReminderSettingsBridge(this), "KegeReminderSettings");
+            if (!usbFixture) web.addJavascriptInterface(new ReminderSettingsBridge(this), "KegeReminderSettings");
         }
         web.setWebViewClient(new WebViewClient() {
             @Override
