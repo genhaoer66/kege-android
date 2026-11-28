@@ -36,7 +36,7 @@ WebView UI (bundled assets)
 
 - `scripts/build_apk.py` 仅构建离线预览。
 - `scripts/build_network_apk.py --variant mock` 创建独立网络测试 APK；测试 CA/密钥只在 ignored `build/`，且只供本地模拟器 fixture。
-- `scripts/build_network_apk.py --variant t04` 创建独立用户手动探针；构建脚本校验固定 endpoint 配置。该命令本身不登录或发网络请求。
+- `scripts/build_network_apk.py --variant t04` 创建独立用户手动探针；构建脚本仅接受精确 HTTPS 端点，Android 无明文例外。该命令不发网络请求，也不验证端点可达；真实联调目前暂停。
 - `scripts/check_offline.py` 验证 golden、Python/Node 测试及静态前端；`scripts/check_native_bridge.py` 单独编译原生桥；`scripts/check_android_network_restore.py` 只接受 Android Emulator。
 
 ## 尚未实现

@@ -1,11 +1,13 @@
 """Network APK asset composition stays isolated from the offline preview."""
+import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from build_network_apk import NATIVE_SOURCES, PREVIEW_ASSETS, network_index
+from build_network_apk import NATIVE_SOURCES, PREVIEW_ASSETS, build, network_index, t04_endpoints
 
 
 class NetworkBuilderTests(unittest.TestCase):
@@ -45,6 +47,28 @@ class NetworkBuilderTests(unittest.TestCase):
         self.assertIn('src="/data/periods.js"', html)
         self.assertIn('src="/data/timetable.js"', html)
 
+    def test_t04_build_rejects_http_before_toolchain_access(self):
+        with patch.dict(os.environ, {
+            "KEGE_T04_AUTH_BASE": "https://authserver.snut.edu.cn/authserver",
+            "KEGE_T04_EAMS_BASE": "http://jwgl.snut.edu.cn/eams",
+        }, clear=True):
+            with self.assertRaisesRegex(SystemExit, "HTTP is not supported"):
+                build("t04")
+
+    def test_t04_endpoint_validation_is_exact_and_local(self):
+        auth = "https://authserver.snut.edu.cn/authserver"
+        eams = "https://jwgl.snut.edu.cn/eams"
+        key_auth, key_eams = "KEGE_T04_AUTH_BASE", "KEGE_T04_EAMS_BASE"
+        with patch.dict(os.environ, {key_auth: auth, key_eams: eams}, clear=True):
+            self.assertEqual(t04_endpoints(), (auth, eams))
+        for key, target in [(key_auth, auth), (key_eams, eams)]:
+            for invalid in [target + "?", target + "#", target.replace(".cn/", ".cn:444/"),
+                            target.replace("://", "://fixture@")]:
+                with self.subTest(key=key), patch.dict(os.environ, {
+                    key_auth: auth, key_eams: eams, **{key: invalid},
+                }, clear=True), self.assertRaises(SystemExit):
+                    t04_endpoints()
+
     def test_t04_page_explains_manual_test_and_does_not_autosubmit(self):
         html = network_index(t04=True)
         self.assertIn("T-04 手动验证", html)
@@ -57,7 +81,7 @@ class NetworkBuilderTests(unittest.TestCase):
         manifest = (ROOT / "android/t04_app/AndroidManifest.xml").read_text(encoding="utf-8")
         security = (ROOT / "android/t04_app/network_security_config.xml.template").read_text(encoding="utf-8")
         self.assertIn('package="com.kege.snut.t04test"', manifest)
-        self.assertIn("{{EAMS_HOST}}", security)
+        self.assertNotIn("domain-config", security)
         self.assertIn('cleartextTrafficPermitted="false"', security)
         bootstrap = (ROOT / "web/native/bootstrap.js").read_text(encoding="utf-8")
         self.assertIn('query.get("probeOnly") === "1"', bootstrap)

@@ -16,7 +16,7 @@ POLICY = {
 NETWORK_POLICY = {
     "network_app": ("res/xml/network_security_config.xml", "10.0.2.2", "@raw/network_ca"),
     "network_probe": ("res/xml/network_security_config.xml", "10.0.2.2", "@raw/probe_ca"),
-    "t04_app": ("network_security_config.xml.template", "{{EAMS_HOST}}", None),
+    "t04_app": ("network_security_config.xml.template", None, None),
 }
 
 
@@ -67,7 +67,10 @@ class ManifestPrivacyTest(unittest.TestCase):
                         </domain-config>
                     </network-security-config>
                 """)
-                expected.find("domain-config/domain").text = host
+                if host is None:
+                    expected.remove(expected.find("domain-config"))
+                else:
+                    expected.find("domain-config/domain").text = host
                 if ca is not None:
                     ET.SubElement(expected.find("domain-config/trust-anchors"), "certificates", src=ca)
                 actual = ET.parse(ROOT / variant / rel).getroot()

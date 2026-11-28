@@ -3,8 +3,4 @@
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors><certificates src="system" /></trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">{{EAMS_HOST}}</domain>
-        <trust-anchors><certificates src="system" /></trust-anchors>
-    </domain-config>
 </network-security-config>

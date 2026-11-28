@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
-from urllib.parse import urlsplit
 
 from probe_certificates import create_certificates
 
@@ -65,20 +64,17 @@ def network_index(t04=False):
 def t04_endpoints():
     auth_base = os.environ.get("KEGE_T04_AUTH_BASE", "").rstrip("/")
     eams_base = os.environ.get("KEGE_T04_EAMS_BASE", "").rstrip("/")
-    auth = urlsplit(auth_base)
-    eams = urlsplit(eams_base)
-    if (auth.scheme != "https" or auth.hostname != "authserver.snut.edu.cn" or
-            auth.path != "/authserver" or auth.username or auth.password or auth.query or auth.fragment):
-        raise SystemExit("T-04 build requires KEGE_T04_AUTH_BASE=https://authserver.snut.edu.cn/authserver")
-    if (eams.scheme != "http" or eams.hostname != "jwgl.snut.edu.cn" or
-            eams.path != "/eams" or eams.username or eams.password or eams.query or eams.fragment):
-        raise SystemExit("T-04 build requires KEGE_T04_EAMS_BASE=http://jwgl.snut.edu.cn/eams")
-    return auth_base, eams_base, eams.hostname
+    if auth_base != "https://authserver.snut.edu.cn/authserver":
+        raise SystemExit("T-04 build requires the exact HTTPS authentication base")
+    if eams_base != "https://jwgl.snut.edu.cn/eams":
+        raise SystemExit("T-04 build requires the exact HTTPS EAMS base; HTTP is not supported")
+    # Build validation is local; it does not establish that the HTTPS endpoint exists.
+    return auth_base, eams_base
 
 
 def build(variant):
     is_t04 = variant == "t04"
-    endpoints = t04_endpoints() if is_t04 else ("", "", "jwgl.snut.edu.cn")
+    endpoints = t04_endpoints() if is_t04 else ("", "")
     sdk = Path(os.environ["ANDROID_HOME"])
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
     tools = sdk / "build-tools/34.0.0"
@@ -136,7 +132,7 @@ def build(variant):
         shutil.copytree(app_root / "res", resources, dirs_exist_ok=True)
         if is_t04:
             template = app_root / "network_security_config.xml.template"
-            policy = template.read_text(encoding="utf-8").replace("{{EAMS_HOST}}", endpoints[2])
+            policy = template.read_text(encoding="utf-8")
             write_text(resources / "xml/network_security_config.xml", policy)
         else:
             (resources / "raw").mkdir(exist_ok=True)
