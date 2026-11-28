@@ -13,7 +13,41 @@ import requests
 from scripts import check_offline, real_probe
 
 
+class RealProbeTransportGateTest(unittest.TestCase):
+    def test_live_cli_stops_before_accessing_credentials_or_starting_probe(self):
+        with patch.object(real_probe.os, "environ") as env, \
+                patch.object(real_probe, "run_probe") as probe, \
+                patch.object(real_probe, "sanitize_saved_response") as sanitize, \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(real_probe.main([]), 12)
+        self.assertFalse({"SNUT_USER", "SNUT_PASS"} & {call.args[0] for call in env.get.call_args_list})
+        probe.assert_not_called()
+        sanitize.assert_not_called()
+        self.assertEqual(output.getvalue().strip(),
+                         "真实课表探针已暂停：当前教务链路未配置 HTTPS；未读取凭据或发起请求")
+
+    def test_offline_mode_bypasses_live_gate(self):
+        with patch.object(real_probe, "_sanitize_only", return_value=0) as sanitize, \
+                patch.object(real_probe, "_live_transport_is_https") as live_gate:
+            self.assertEqual(real_probe.main(["--sanitize-only"]), 0)
+        sanitize.assert_called_once()
+        live_gate.assert_not_called()
+
+    def test_both_configured_bases_must_use_https(self):
+        for auth, eams, expected in [("https", "https", True), ("http", "https", False),
+                                     ("https", "http", False), ("http", "http", False)]:
+            with self.subTest(auth=auth, eams=eams), \
+                    patch.multiple(real_probe, AUTH_BASE=f"{auth}://auth.example.invalid/authserver",
+                                   EAMS_BASE=f"{eams}://eams.example.invalid/eams"):
+                self.assertIs(real_probe._live_transport_is_https(), expected)
+
+
 class RealProbeTest(unittest.TestCase):
+    def synthetic_cli(self, argv=None):
+        # Test downstream reporting with synthetic requests or injected failures.
+        with patch.object(real_probe, "_live_transport_is_https", return_value=True):
+            return real_probe.main(argv)
+
     def prepared_request(self, path="/courseTableForStd.action", method="GET", data=None):
         url = "https://jwgl.snut.edu.cn/eams" + path
         return requests.Request(method, url, data=data).prepare()
@@ -35,7 +69,7 @@ class RealProbeTest(unittest.TestCase):
                     patch.dict(os.environ, {"SNUT_USER": "fixture-user", "SNUT_PASS": "fixture-pass"}), \
                     patch.object(real_probe, "run_probe", return_value=compared) as probe, \
                     redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(real_probe.main([]), expected)
+                self.assertEqual(self.synthetic_cli([]), expected)
                 self.assertIn(message, output.getvalue())
                 kwargs = probe.call_args[1]
                 for key in ("raw_dir", "fixture_path", "golden_path"):
@@ -75,7 +109,7 @@ class RealProbeTest(unittest.TestCase):
         with patch.dict(os.environ, {"SNUT_USER": username, "SNUT_PASS": password}), \
                 patch.object(real_probe, "run_probe", side_effect=RuntimeError(password)), \
                 redirect_stdout(output), redirect_stderr(errors):
-            result = real_probe.main([])
+            result = self.synthetic_cli([])
         self.assertEqual(result, 1)
         self.assertIn("探针失败", output.getvalue())
         self.assertNotIn(username, output.getvalue() + errors.getvalue())
@@ -89,7 +123,7 @@ class RealProbeTest(unittest.TestCase):
                 patch.object(real_probe, "run_probe",
                              side_effect=real_probe.ProbeAuthFailure("server-private-detail")), \
                 redirect_stdout(output):
-            result = real_probe.main([])
+            result = self.synthetic_cli([])
         self.assertEqual(result, 6)
         self.assertIn("认证阶段未通过", output.getvalue())
         self.assertNotIn("server-private-detail", output.getvalue())
@@ -104,7 +138,7 @@ class RealProbeTest(unittest.TestCase):
                 patch.object(real_probe, "run_probe",
                              side_effect=real_probe.ProbeNetworkFailure("timetable")), \
                 redirect_stdout(output):
-            result = real_probe.main([])
+            result = self.synthetic_cli([])
         self.assertEqual(result, 7)
         self.assertIn("课表读取阶段网络请求失败", output.getvalue())
         self.assertNotIn(username, output.getvalue())
@@ -133,7 +167,7 @@ class RealProbeTest(unittest.TestCase):
                 with patch.dict(os.environ, {"SNUT_USER": "fixture-name", "SNUT_PASS": "fixture-pass"}), \
                         patch.object(real_probe, "run_probe", side_effect=failure.exception), \
                         redirect_stdout(io.StringIO()) as output:
-                    self.assertEqual(real_probe.main([]), 7)
+                    self.assertEqual(self.synthetic_cli([]), 7)
                 self.assertIn(step + "：" + kind, output.getvalue())
                 for private in (url, "fixture-", "Traceback"):
                     self.assertNotIn(private, output.getvalue())
@@ -144,7 +178,7 @@ class RealProbeTest(unittest.TestCase):
                 patch.object(real_probe, "run_probe",
                              side_effect=real_probe.ProbeSafetyError("post_redirect")), \
                 redirect_stdout(output):
-            result = real_probe.main([])
+            result = self.synthetic_cli([])
         self.assertEqual(result, 9)
         self.assertIn(real_probe.SAFETY_DIAGNOSTICS["post_redirect"], output.getvalue())
         self.assertNotIn("post_redirect", output.getvalue())
@@ -157,7 +191,7 @@ class RealProbeTest(unittest.TestCase):
         with patch.dict(os.environ, {"SNUT_USER": "synthetic-user", "SNUT_PASS": "synthetic-pass"}), \
                 patch.object(real_probe, "run_probe", side_effect=error), \
                 redirect_stdout(output):
-            result = real_probe.main([])
+            result = self.synthetic_cli([])
         self.assertEqual(result, 9)
         self.assertIn("\u8bfe\u8868\u8bfb\u53d6\u9636\u6bb5", output.getvalue())
         self.assertIn(real_probe.SAFETY_DIAGNOSTICS["course_form"], output.getvalue())
@@ -266,7 +300,7 @@ class RealProbeTest(unittest.TestCase):
                         patch.dict(os.environ, {"SNUT_USER": form["username"], "SNUT_PASS": form["password"]}), \
                         patch.object(real_probe, "run_probe", side_effect=lambda *_, **__: client.session.post(login, data=form)), \
                         redirect_stdout(output):
-                    self.assertEqual(real_probe.main([]), 9)
+                    self.assertEqual(self.synthetic_cli([]), 9)
                     with self.assertRaises(real_probe.ProbeSafetyError) as direct:
                         client.session.get(blocked)
                     self.assertIsNone(direct.exception.redirect_from)
@@ -329,7 +363,7 @@ class RealProbeTest(unittest.TestCase):
                     patch.object(real_probe.getpass, "getpass", side_effect=enter_captcha) as manual, \
                     patch.object(real_probe, "_read_full_timetable") as timetable, \
                     redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(real_probe.main([]), 9)
+                self.assertEqual(self.synthetic_cli([]), 9)
             manual.assert_called_once()
             timetable.assert_not_called()
             self.assertFalse((root / "comparison").exists())
@@ -515,7 +549,7 @@ class RealProbeTest(unittest.TestCase):
                 patch.object(real_probe, "compare_sanitized_sample", return_value=True), \
                 patch("getpass.getpass", side_effect=codes), \
                 redirect_stdout(output):
-            result = real_probe.main([])
+            result = self.synthetic_cli([])
             captcha_file_exists = (Path(temp) / "captcha.png").is_file()
 
         self.assertEqual(result, 0)
@@ -560,7 +594,7 @@ class RealProbeTest(unittest.TestCase):
                 patch.object(real_probe, "_build_client", return_value=client), \
                 patch("getpass.getpass", side_effect=["mock-a", "mock-b", "mock-c"]), \
                 redirect_stdout(output):
-            result = real_probe.main([])
+            result = self.synthetic_cli([])
 
         self.assertEqual(result, 3)
         self.assertIn("需要验证码", output.getvalue())

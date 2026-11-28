@@ -760,6 +760,11 @@ def _sanitize_only(args):
         return 1
 
 
+def _live_transport_is_https():
+    """Local prerequisite only; HTTPS configuration does not prove live availability."""
+    return all(urlsplit(base).scheme == "https" for base in (AUTH_BASE, EAMS_BASE))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sanitize-only", action="store_true",
@@ -770,6 +775,10 @@ def main(argv=None):
         return _sanitize_only(argparse.Namespace(
             raw_dir=DEFAULT_RAW_DIR, fixture=DEFAULT_FIXTURE, golden=DEFAULT_GOLDEN
         ))
+
+    if not _live_transport_is_https():
+        print("真实课表探针已暂停：当前教务链路未配置 HTTPS；未读取凭据或发起请求")
+        return 12
 
     username = os.environ.get("SNUT_USER")
     password = os.environ.get("SNUT_PASS")
