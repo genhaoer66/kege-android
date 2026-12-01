@@ -181,6 +181,11 @@ $("direct-form").addEventListener("submit", async (event) => {
     render(value);
     if (saved) $("sync").open = false;
     status(!saved ? "已读取课表，但未能写入本机缓存。" : !credentialsSaved ? "已同步课表，但未能记住凭据。" : "课表已同步并保存到本机。");
+    // Chain the current-term exams and grades on the retained session. A failed step never undoes the
+    // saved timetable; rate limits or an expired session stop the chain so the school is not hit again.
+    status("课表已保存，正在继续同步考试和成绩…");
+    if (await syncExams("current") !== "stop") await syncGrades("current");
+    status(saved ? "课表、考试和成绩已处理完毕，详情见各自的区域。" : "已读取课表，但未能写入本机缓存。");
   } catch (reason) {
     $("password").value = $("captcha").value = "";
     const fallback = cache(cachedId) || cache(refreshTerms());
@@ -213,22 +218,29 @@ $("exam-terms").onclick = async () => {
     controls();
   }
 };
+// Shared by the manual button and the post-login chain. Returns "ok", "stop" (rate limit / expired
+// session: do not keep calling the school) or "failed" (the next step may still run).
+const stopsChain = (reason) => ["RATE_LIMITED", "AUTH_REQUIRED"].includes(reason?.code);
+async function syncExams(value) {
+  examStatus("正在同步，请稍候；为避免被学校限流，请求之间会间隔几秒。");
+  try {
+    await api.sync(value);
+    examStatus("考试安排已同步并保存到本机。");
+    return "ok";
+  } catch (reason) {
+    api.markCached();
+    examStatus(reason instanceof KegeSession.SessionError ? reason.message : "考试同步失败，已保留本机已有的考试安排。", session.diagnostic());
+    return stopsChain(reason) ? "stop" : "failed";
+  } finally {
+    if ($("exam-entry").open) await examView.enter();
+  }
+}
 $("sync-exams").onclick = async () => {
   if (busy || session.active) return;
   busy = true;
   controls();
-  examStatus("正在同步，请稍候；为避免被学校限流，请求之间会间隔几秒。");
-  try {
-    await api.sync(examPicker.value);
-    examStatus("考试安排已同步并保存到本机。");
-  } catch (reason) {
-    api.markCached();
-    examStatus(reason instanceof KegeSession.SessionError ? reason.message : "考试同步失败，已保留本机已有的考试安排。", session.diagnostic());
-  } finally {
-    if ($("exam-entry").open) await examView.enter();
-    busy = false;
-    controls();
-  }
+  try { await syncExams(examPicker.value); }
+  finally { busy = false; controls(); }
 };
 gradePicker.onchange = () => {
   gradeStatus(gradeApi.isUnpublished(gradePicker.value) ? unpublishedMessage() : "");
@@ -253,13 +265,10 @@ $("grade-terms").onclick = async () => {
   }
 };
 // A gated default term (evaluation required / not published) falls back to the newest earlier term.
-$("sync-grades").onclick = async () => {
-  if (busy || session.active) return;
-  busy = true;
-  controls();
+async function syncGrades(value) {
   gradeStatus("正在同步，请稍候；为避免被学校限流，请求之间会间隔几秒。");
   try {
-    const result = await gradeApi.syncWithFallback(gradePicker.value);
+    const result = await gradeApi.syncWithFallback(value);
     if (result.fellBack) {
       refreshGradeTerms(result.shown);
       gradePicker.value = result.shown;
@@ -270,13 +279,20 @@ $("sync-grades").onclick = async () => {
       refreshGradeTerms(result.shown === "current" ? "current" : result.shown);
       gradeStatus(unpublishedMessage(), session.diagnostic());
     } else gradeStatus("成绩已同步并保存到本机。");
+    return "ok";
   } catch (reason) {
     gradeStatus(reason instanceof KegeSession.SessionError ? reason.message : "成绩同步失败，已保留本机已有的成绩。", session.diagnostic());
+    return stopsChain(reason) ? "stop" : "failed";
   } finally {
     if ($("grade-entry").open) await gradeView.enter();
-    busy = false;
-    controls();
   }
+}
+$("sync-grades").onclick = async () => {
+  if (busy || session.active) return;
+  busy = true;
+  controls();
+  try { await syncGrades(gradePicker.value); }
+  finally { busy = false; controls(); }
 };
 $("cancel").onclick = () => { clearLogin(); status("本轮同步已取消。"); };
 $("cache-term").onchange = () => render(cache($("cache-term").value));
