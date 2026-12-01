@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import parse_qs, quote_plus, urlsplit
+from urllib.parse import parse_qs, quote_plus, unquote, urlsplit
 
 import requests
 
@@ -33,9 +33,11 @@ from scripts.generate_golden import snapshot_text  # noqa: E402
 
 # Values match the existing project network build configuration.
 AUTH_BASE = "https://authserver.snut.edu.cn/authserver"
-EAMS_BASE = "http://jwgl.snut.edu.cn/eams"
+ALLOWED_HTTP_EAMS_BASE = "http://jwgl.snut.edu.cn/eams"
+EAMS_BASE = ALLOWED_HTTP_EAMS_BASE
 MIN_REQUEST_INTERVAL = 3.0
-MAX_REQUESTS = 8
+MAX_REQUESTS = 16
+MAX_DIAGNOSTIC_HOPS = 8
 THROTTLE_PHRASE = "\u8bf7\u4e0d\u8981\u8fc7\u5feb\u70b9\u51fb"
 DEFAULT_RAW_DIR = ROOT / "samples" / "private" / "real"
 DEFAULT_FIXTURE = ROOT / "samples" / "private" / "comparison" / "real_sanitized.js"
@@ -51,7 +53,13 @@ class ProbeThrottle(ProbeError):
 
 
 class RequestLimitExceeded(ProbeError):
-    """The request cap was reached."""
+    """The request cap was reached; retain only display-safe diagnostics."""
+
+    def __init__(self, request_count, max_requests, last_target):
+        super().__init__("request limit")
+        self.request_count = request_count
+        self.max_requests = max_requests
+        self.last_target = last_target
 
 
 class ProbeCaptchaRequired(ProbeError):
@@ -71,6 +79,7 @@ NETWORK_KINDS = {
     "connection": "连接失败或中断", "response": "响应传输异常", "other": "其他网络异常",
 }
 NETWORK_STEPS = {
+    "eams_home": "教务首页",
     "login_page": "认证页面", "login_post": "提交认证表单", "captcha": "获取验证码图片",
     "handoff": "教务会话跳转", "course": "请求课表数据", "unknown": "未定位到具体请求",
 }
@@ -90,6 +99,10 @@ def _network_kind(error):
     return "other"
 
 
+def _split_path_parameters(path):
+    return re.split(r";|%3b", path, maxsplit=1, flags=re.I)
+
+
 def _network_step(request):
     if request is None:
         return "unknown"
@@ -98,15 +111,18 @@ def _network_step(request):
     except (TypeError, ValueError):
         return "unknown"
     # 只返回预定义标签，不显示 URL、查询参数或请求体。
+    path = _split_path_parameters(target.path)[0] if request.method == "GET" else target.path
     if target.hostname == urlsplit(AUTH_BASE).hostname:
-        if target.path.endswith("/getCaptcha.htl"):
+        if path.endswith("/getCaptcha.htl"):
             return "captcha"
-        if target.path.endswith("/login"):
+        if path.endswith("/login"):
             return "login_post" if request.method == "POST" else "login_page"
     elif target.hostname == urlsplit(EAMS_BASE).hostname:
-        if target.path.endswith("/ssoLogin.action"):
+        if path == "/eams/homeExt.action":
+            return "eams_home"
+        if path.endswith("/ssoLogin.action"):
             return "handoff"
-        if target.path.endswith(("/courseTableForStd.action", "/courseTableForStd!courseTable.action", "/dataQuery.action")):
+        if path.endswith(("/courseTableForStd.action", "/courseTableForStd!courseTable.action", "/dataQuery.action")):
             return "course"
     return "unknown"
 
@@ -144,6 +160,32 @@ SAFETY_DIAGNOSTICS = {
 }
 
 
+def _diagnostic_target(request, secrets):
+    """Return display fields only; never retain the original URL in diagnostics."""
+    method = request.method if request.method in ("GET", "POST", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS") else "<other-method>"
+    try:
+        target = urlsplit(request.url or "")
+        host = target.hostname
+    except (TypeError, ValueError):
+        return method, "<unknown>", "<other-host>", "<redacted>"
+    scheme = target.scheme if target.scheme in ("http", "https") else "<other-scheme>"
+    if host not in ("authserver.snut.edu.cn", "jwgl.snut.edu.cn"):
+        host = "<other-host>"
+    path = _split_path_parameters(target.path)[0]
+    segments = []
+    for raw in path.split("/"):
+        segment = unquote(raw)
+        if (len(raw) > 40 or not re.fullmatch(r"[A-Za-z0-9._!~-]*", segment)
+                or any(secret.casefold() in segment.casefold() for secret in secrets)
+                or re.search(r"ticket|jsessionid|token", segment, re.I)
+                or re.match(r"(?:ST|PT|TGT)-|eyJ[A-Za-z0-9_-]*\.", segment, re.I)
+                or re.fullmatch(r"[A-Za-z0-9_~-]{24,}", segment)
+                or re.fullmatch(r"[0-9]+", segment)):
+            segment = "<redacted>"
+        segments.append(segment)
+    return method, scheme, host, "/".join(segments) or "/"
+
+
 class ProbeSafetyError(ProbeError):
     """A request is outside the explicit read-only allowlist."""
 
@@ -151,6 +193,8 @@ class ProbeSafetyError(ProbeError):
         self.reason = reason if reason in SAFETY_DIAGNOSTICS else "generic"
         self.stage = None
         self.redirect_from = None
+        self.blocked_target = None
+        self.redirect_chain = ()
         super(ProbeSafetyError, self).__init__(self.reason)
 
 
@@ -161,6 +205,10 @@ class ProbeSession(requests.Session):
         super(ProbeSession, self).rebuild_method(prepared_request, response)
         # requests copies the PreparedRequest for each hop and calls this before send.
         prepared_request._probe_redirect_from = _network_step(response.request)
+        hop = getattr(response.request, "_probe_diagnostic_hop", None)
+        if hop is not None:
+            chain = getattr(response.request, "_probe_redirect_chain", ())
+            prepared_request._probe_redirect_chain = (chain + (hop,))[:MAX_DIAGNOSTIC_HOPS]
 
 
 class ProbeConfig(object):
@@ -188,7 +236,9 @@ class ProbeAdapter(ThrottledAdapter):
     _ALLOWED_GET_PATHS = {
         ("authserver.snut.edu.cn", "/authserver/login"),
         ("authserver.snut.edu.cn", "/authserver/getCaptcha.htl"),
+        # The same exact path serves both the ticketed callback and the bare GET.
         ("jwgl.snut.edu.cn", "/eams/ssoLogin.action"),
+        ("jwgl.snut.edu.cn", "/eams/homeExt.action"),
         ("jwgl.snut.edu.cn", "/eams/courseTableForStd.action"),
     }
 
@@ -202,6 +252,7 @@ class ProbeAdapter(ThrottledAdapter):
             allowed_hosts = ("authserver.snut.edu.cn", "jwgl.snut.edu.cn")
         self.allowed_hosts = {host.lower() for host in allowed_hosts}
         self.request_count = 0
+        self._last_sent_target = None
         self.stopped = False
         self.probe_interval = max(MIN_REQUEST_INTERVAL, float(min_interval))
         self._last_probe_at = None
@@ -214,12 +265,17 @@ class ProbeAdapter(ThrottledAdapter):
             self._assert_read_only(request)
         except ProbeSafetyError as exc:
             exc.redirect_from = getattr(request, "_probe_redirect_from", None)
+            if exc.reason in ("get_target", "host", "origin"):
+                exc.blocked_target = (self.request_count + 1,) + _diagnostic_target(request, self.secret_values)
+                exc.redirect_chain = getattr(request, "_probe_redirect_chain", ())
             raise
         with self._probe_lock:
             if self.stopped:
                 raise ProbeThrottle("probe stopped")
             if self.request_count >= self.max_requests:
-                raise RequestLimitExceeded("request limit")
+                raise RequestLimitExceeded(
+                    self.request_count, self.max_requests, self._last_sent_target
+                )
 
             if self._last_probe_at is not None:
                 elapsed = time.monotonic() - self._last_probe_at
@@ -228,6 +284,8 @@ class ProbeAdapter(ThrottledAdapter):
                     time.sleep(remaining)
 
             # Redirect hops re-enter send and count as separate network requests.
+            method, _, host, path = _diagnostic_target(request, self.secret_values)
+            self._last_sent_target = (method, host, path)
             self.request_count += 1
             request_number = self.request_count
             try:
@@ -239,6 +297,8 @@ class ProbeAdapter(ThrottledAdapter):
                     raise ProbeThrottle("server throttle")
                 if (request.method or "").upper() == "POST" and response.status_code in (307, 308):
                     raise ProbeSafetyError("post_redirect")
+                if response.status_code in (301, 302, 303, 307, 308):
+                    request._probe_diagnostic_hop = (method, host, path, response.status_code)
                 return response
             except requests.RequestException as exc:
                 raise ProbeNetworkFailure("login", _network_kind(exc), _network_step(request)) from None
@@ -270,11 +330,20 @@ class ProbeAdapter(ThrottledAdapter):
         default_port = {"https": 443, "http": 80}.get(target.scheme)
         authority = host if port is None else "{}:{}".format(host, port)
         if (default_port is None or port not in (None, default_port)
+                or (target.scheme == "http" and host != "jwgl.snut.edu.cn")
                 or target.netloc.lower() != authority):
             raise ProbeSafetyError("origin")
         method = (request.method or "").upper()
+        # The observed SSO chain stops here; the timetable is a separate request.
+        if getattr(request, "_probe_redirect_from", None) == "eams_home":
+            raise ProbeSafetyError("get_target")
         if method == "GET":
-            if (host, path) in self._ALLOWED_GET_PATHS:
+            route, *parameters = _split_path_parameters(path)
+            # A parameter cannot hide another path segment after the allowlisted route.
+            if (".." in route or "//" in route or "%" in route or "\\" in route
+                    or (parameters and re.search(r"[/\\]|%2f|%5c|%25", parameters[0], re.I))):
+                raise ProbeSafetyError("get_target")
+            if (host, route) in self._ALLOWED_GET_PATHS:
                 return
             raise ProbeSafetyError("get_target")
         if method != "POST":
@@ -332,7 +401,10 @@ class ProbeAdapter(ThrottledAdapter):
     def _save_response(self, request, payload, number):
         if any(marker in payload for marker in self._credential_markers()):
             return
-        if urlsplit(request.url).path.endswith("/getCaptcha.htl"):
+        path = urlsplit(request.url).path
+        if request.method == "GET":
+            path = _split_path_parameters(path)[0]
+        if path.endswith("/getCaptcha.htl"):
             # LoginClient.fetch_captcha writes the image to the documented path.
             return
         name, extension = self._response_kind(request.url)
@@ -760,9 +832,14 @@ def _sanitize_only(args):
         return 1
 
 
-def _live_transport_is_https():
-    """Local prerequisite only; HTTPS configuration does not prove live availability."""
-    return all(urlsplit(base).scheme == "https" for base in (AUTH_BASE, EAMS_BASE))
+def _live_transport_is_allowed():
+    """Reject unapproved cleartext bases before reading credentials."""
+    try:
+        return urlsplit(AUTH_BASE).scheme == "https" and (
+            EAMS_BASE == ALLOWED_HTTP_EAMS_BASE or urlsplit(EAMS_BASE).scheme == "https"
+        )
+    except ValueError:
+        return False
 
 
 def main(argv=None):
@@ -776,8 +853,8 @@ def main(argv=None):
             raw_dir=DEFAULT_RAW_DIR, fixture=DEFAULT_FIXTURE, golden=DEFAULT_GOLDEN
         ))
 
-    if not _live_transport_is_https():
-        print("真实课表探针已暂停：当前教务链路未配置 HTTPS；未读取凭据或发起请求")
+    if not _live_transport_is_allowed():
+        print("真实课表探针已停止：认证须用 HTTPS，教务明文入口不在许可范围；未读取凭据或发起请求")
         return 12
 
     username = os.environ.get("SNUT_USER")
@@ -815,6 +892,15 @@ def main(argv=None):
             source = NETWORK_STEPS.get(exc.redirect_from, NETWORK_STEPS["unknown"])
             detail = "{}返回的下一跳：{}".format(source, detail)
         print("{}\u9636\u6bb5\u5b89\u5168\u68c0\u67e5\u672a\u901a\u8fc7\uff1a{}\uff1b\u672c\u8f6e\u5df2\u505c\u6b62".format(phase, detail))
+        if exc.blocked_target is not None:
+            number, method, scheme, host, path = exc.blocked_target
+            redirect = (exc.redirect_from if exc.redirect_from in NETWORK_STEPS
+                        else "unknown" if exc.redirect_from is not None else "none")
+            print("脱敏诊断：request={} method={} scheme={} host={} path={} redirect_from={}".format(
+                number, method, scheme, host, path, redirect,
+            ))
+            for hop in exc.redirect_chain[:MAX_DIAGNOSTIC_HOPS]:
+                print("脱敏重定向：method={} host={} path={} status={}".format(*hop))
         return 9
     except ProbeStageFailure as exc:
         label = "课表读取" if exc.stage == "timetable" else "认证"
@@ -823,8 +909,11 @@ def main(argv=None):
     except ProbeThrottle:
         print("\u68c0\u6d4b\u5230\u9650\u6d41\uff0c\u5df2\u505c\u6b62\u672c\u8f6e")
         return 4
-    except RequestLimitExceeded:
+    except RequestLimitExceeded as exc:
         print("\u5df2\u8fbe\u5230\u8bf7\u6c42\u4e0a\u9650\uff0c\u5df2\u505c\u6b62\u672c\u8f6e")
+        print("脱敏诊断：已发出请求数={}/{} 最后已发出请求 method={} host={} path={}".format(
+            exc.request_count, exc.max_requests, *exc.last_target,
+        ))
         return 5
     except (ProbeError, CourseError, requests.RequestException):
         print("\u63a2\u9488\u5931\u8d25")
