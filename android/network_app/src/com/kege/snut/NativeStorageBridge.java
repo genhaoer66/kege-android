@@ -13,18 +13,27 @@ import org.json.JSONObject;
 public final class NativeStorageBridge {
     private final Context context;
     private final CredentialStore credentials;
+    private final boolean nativeCredentialsOnly;
     private final SnapshotStore snapshot;
+    private final SnapshotStore exams;
     private final SharedPreferences settings;
 
     public NativeStorageBridge(Context context) {
+        this(context, false);
+    }
+
+    NativeStorageBridge(Context context, boolean nativeCredentialsOnly) {
         this.context = context.getApplicationContext();
         this.credentials = new CredentialStore(this.context);
+        this.nativeCredentialsOnly = nativeCredentialsOnly;
         this.snapshot = new SnapshotStore(this.context);
+        this.exams = nativeCredentialsOnly ? new SnapshotStore(this.context, "exams") : null;
         this.settings = this.context.getSharedPreferences(ReminderEngine.SETTINGS_PREFS, Context.MODE_PRIVATE);
     }
 
     @JavascriptInterface
     public synchronized String loadCredentials() {
+        if (nativeCredentialsOnly) return "";
         try {
             CredentialStore.Credentials value = credentials.load();
             if (value == null) return "";
@@ -39,6 +48,7 @@ public final class NativeStorageBridge {
 
     @JavascriptInterface
     public synchronized boolean saveCredentials(String username, String password) {
+        if (nativeCredentialsOnly) return false;
         try {
             credentials.save(username, password);
             return true;
@@ -88,10 +98,33 @@ public final class NativeStorageBridge {
     }
 
     @JavascriptInterface
+    public synchronized boolean saveExams(String json, String updatedAt) {
+        if (exams == null || json == null || json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2 * 1024 * 1024) return false;
+        try {
+            exams.save("current", json, updatedAt);
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    @JavascriptInterface
+    public synchronized String loadExams() {
+        if (exams == null) return "";
+        try {
+            String value = exams.load("current");
+            return value == null ? "" : value;
+        } catch (Exception error) {
+            return "";
+        }
+    }
+
+    @JavascriptInterface
     public synchronized boolean clearSnapshot() {
         try {
             boolean remindersCleared = ReminderEngine.clear(context);
             snapshot.clear();
+            if (exams != null) exams.clear();
             return remindersCleared;
         } catch (Exception error) {
             return false;

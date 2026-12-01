@@ -39,7 +39,13 @@ public final class NativeBridge {
     private final String userAgent;
     private final Set<String> allowedHosts;
     private final boolean usbFixture;
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private static final int VPS_MAX_BODY_BYTES = 2 * 1024 * 1024;
+    // Outside the bearer-token alphabet; never sent on the wire.
+    private static final String VPS_PUBLIC_MODE = ":public:";
+    private static final long VPS_TOKEN_TTL_MS = 30L * 24 * 60 * 60 * 1000;
+    private final CredentialStore vpsCredentials;
+    private final String vpsHost;
+    private final ExecutorService executor;
 
     public NativeBridge(WebView web) {
         this(web, Collections.singleton("10.0.2.2"));
@@ -55,7 +61,15 @@ public final class NativeBridge {
     }
 
     public NativeBridge(WebView web, Set<String> allowedHosts, boolean persistCookies, boolean usbFixture) {
+        this(web, allowedHosts, persistCookies, usbFixture, null);
+    }
+
+    NativeBridge(WebView web, Set<String> allowedHosts, boolean persistCookies, boolean usbFixture, String vpsHost) {
+        boolean vps = vpsHost != null;
+        this.vpsHost = vpsHost;
         this.web = web;
+        this.vpsCredentials = vps ? new CredentialStore(web.getContext()) : null;
+        this.executor = vps ? Executors.newSingleThreadExecutor() : Executors.newFixedThreadPool(2);
         this.usbFixture = usbFixture;
         this.userAgent = web.getSettings().getUserAgentString();
         this.allowedHosts = new HashSet<>();
@@ -65,7 +79,7 @@ public final class NativeBridge {
             }
         }
         CookieStore store = persistCookies ? new PersistentCookieStore(web.getContext()) : null;
-        CookieHandler.setDefault(new CookieManager(store, CookiePolicy.ACCEPT_ORIGINAL_SERVER));
+        CookieHandler.setDefault(new CookieManager(store, vps ? CookiePolicy.ACCEPT_NONE : CookiePolicy.ACCEPT_ORIGINAL_SERVER));
     }
 
     @JavascriptInterface
@@ -74,9 +88,77 @@ public final class NativeBridge {
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                send(id, method, url, body, referer, headersJson);
+                if (vpsCredentials != null) sendVps(id, method, url, body);
+                else send(id, method, url, body, referer, headersJson);
             }
         });
+    }
+
+    private void sendVps(String id, String method, String path, String body) {
+        HttpURLConnection connection = null;
+        JSONObject result = new JSONObject();
+        try {
+            // Relative route selectors only: JS supplies neither origin nor headers.
+            boolean login = "POST".equals(method) && "/api/login".equals(path);
+            boolean snapshot = "GET".equals(method) && ("/api/timetable".equals(path) || "/api/exams".equals(path));
+            if ((!login && !snapshot) || vpsHost.isEmpty()) throw new IOException("Invalid VPS route");
+            URL target = new URL("https", vpsHost, 443, path);
+            if (!"https".equals(target.getProtocol()) || !vpsHost.equals(target.getHost()) ||
+                    target.getPort() != 443 || !target.getPath().startsWith("/api/") ||
+                    target.getUserInfo() != null || target.getRef() != null) throw new IOException("Invalid VPS origin");
+
+            CredentialStore.Credentials token = snapshot ? vpsCredentials.load() : null;
+            if (snapshot && (token == null || Long.parseLong(token.username) <= System.currentTimeMillis())) {
+                if (token != null) vpsCredentials.clear();
+                result.put("status", 401);
+            } else {
+                connection = (HttpURLConnection) target.openConnection(Proxy.NO_PROXY);
+                connection.setConnectTimeout(TIMEOUT_MS);
+                connection.setReadTimeout(TIMEOUT_MS);
+                connection.setInstanceFollowRedirects(false);
+                connection.setUseCaches(false);
+                connection.setRequestMethod(method);
+                connection.setRequestProperty("Accept", "application/json");
+                if (login) {
+                    Object supplied = new JSONObject(body).opt("password");
+                    if (!(supplied instanceof String) || ((String) supplied).length() > 1024) throw new IOException("Invalid VPS login");
+                    String password = (String) supplied;
+                    byte[] payload = new JSONObject().put("password", password).toString().getBytes(StandardCharsets.UTF_8);
+                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    connection.setFixedLengthStreamingMode(payload.length);
+                    connection.setDoOutput(true);
+                    try (OutputStream output = connection.getOutputStream()) { output.write(payload); }
+                } else if (!VPS_PUBLIC_MODE.equals(token.password)) {
+                    connection.setRequestProperty("Authorization", "Bearer " + token.password);
+                }
+                int status = connection.getResponseCode();
+                if (snapshot && status == 401) vpsCredentials.clear();
+                if (status == 200) {
+                    byte[] bytes = readBody(connection, status, VPS_MAX_BODY_BYTES);
+                    if (login) {
+                        JSONObject reply = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+                        Object issued = reply.opt("token");
+                        boolean publicMode = issued == null || issued == JSONObject.NULL;
+                        if (!Boolean.TRUE.equals(reply.opt("ok")) || (!publicMode &&
+                                (!(issued instanceof String) || !((String) issued).matches("[A-Za-z0-9._~+/-]{1,4096}={0,2}")))) {
+                            throw new IOException("Invalid VPS login response");
+                        }
+                        vpsCredentials.save(Long.toString(System.currentTimeMillis() + VPS_TOKEN_TTL_MS),
+                                publicMode ? VPS_PUBLIC_MODE : (String) issued);
+                    } else {
+                        result.put("bodyBase64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                    }
+                }
+                result.put("status", status);
+            }
+        } catch (Exception ignored) {
+            // Do not expose upstream URLs, tokens, error bodies or access passwords.
+            result = new JSONObject();
+            try { result.put("status", 599); } catch (JSONException impossible) { }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        callback(id, result);
     }
 
     private void send(String id, String method, String url, String body,
@@ -115,7 +197,7 @@ public final class NativeBridge {
             result.put("status", status);
             result.put("url", connection.getURL().toString());
             result.put("headers", headers(connection));
-            result.put("bodyBase64", Base64.encodeToString(readBody(connection, status), Base64.NO_WRAP));
+            result.put("bodyBase64", Base64.encodeToString(readBody(connection, status, Integer.MAX_VALUE), Base64.NO_WRAP));
         } catch (Exception error) {
             try {
                 result.put("status", 599);
@@ -153,13 +235,16 @@ public final class NativeBridge {
         return result;
     }
 
-    private static byte[] readBody(HttpURLConnection connection, int status) throws IOException {
+    private static byte[] readBody(HttpURLConnection connection, int status, int limit) throws IOException {
         InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
         if (stream == null) return new byte[0];
         try (InputStream input = stream; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            while ((count = input.read(buffer)) != -1) {
+                if (count > limit - output.size()) throw new IOException("Response body limit exceeded");
+                output.write(buffer, 0, count);
+            }
             return output.toByteArray();
         }
     }

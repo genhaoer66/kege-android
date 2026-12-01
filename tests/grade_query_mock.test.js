@@ -34,6 +34,9 @@ const rowsFor = term => term === early ? gradeRows.slice(0, 1) : term === late ?
 async function setup(t, override = () => {}) {
   const log = [];
   const server = createServer(async (req, res) => {
+    // Each fixture owns a short-lived port; never pool its sockets in global fetch.
+    // Otherwise teardown can race reuse of a socket that Undici still sees as idle.
+    res.setHeader("Connection", "close");
     const url = new URL(req.url, "http://127.0.0.1");
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);

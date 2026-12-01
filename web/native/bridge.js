@@ -41,7 +41,11 @@ function createNativeRequest(root) {
       url: typeof result.url === "string" ? result.url : task.url,
       headers: result.headers && typeof result.headers === "object" ? result.headers : {},
       body: decodeBase64(result.bodyBase64),
-      error: result.error || ""
+      error: result.error || "",
+      ...(result.status === 599 ? {
+        reason: result.reason, policyCode: result.policyCode,
+        ticketLength: result.ticketLength, ticketClasses: result.ticketClasses,
+      } : {})
     });
   };
   return function request(options) {

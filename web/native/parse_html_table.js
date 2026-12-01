@@ -21,13 +21,14 @@ function formatCell(value) {
     .replace(/^ | $/g, "");
 }
 
-function readMatchedTable(source, matchesTable, ErrorType) {
-  if (typeof source !== "string" || source.length > MAX_HTML) throw new ErrorType("Unsupported HTML input");
+function readMatchedTable(source, matchesTable, ErrorType, {rejectEmptyRows = false, strictGradeHeaders = false, singleTable = false} = {}) {
+  if (typeof source !== "string" || source.length > MAX_HTML) throw new ErrorType("Unsupported HTML input", "html_input");
   // Read only HTML table tokens. Never insert the response in the DOM, run its
   // scripts, resolve its resources, or treat an unrelated table as an empty result.
   const head = /<(\/?)([A-Za-z][A-Za-z0-9:_-]*)(?=[\t\n\f\r />])/y;
   const tables = [];
   const matches = [];
+  let tableCount = 0;
   const current = () => tables[tables.length - 1];
   function addText(text) {
     const table = current();
@@ -40,7 +41,7 @@ function readMatchedTable(source, matchesTable, ErrorType) {
   }
   function endRow(table) {
     endCell(table);
-    if (table.row && table.row.length) table.rows.push(table.row);
+    if (table.row && (table.row.length || rejectEmptyRows)) table.rows.push(table.row);
     table.row = null;
   }
   function tagEnd(from) {
@@ -57,7 +58,7 @@ function readMatchedTable(source, matchesTable, ErrorType) {
         break;
       }
     }
-    throw new ErrorType("Malformed HTML tag");
+    throw new ErrorType("Malformed HTML tag", "html_tag");
   }
 
   let cursor = 0;
@@ -89,7 +90,8 @@ function readMatchedTable(source, matchesTable, ErrorType) {
       continue;
     }
     if (!closing && tag === "table") {
-      tables.push({rows: [], row: null, cell: null});
+      tableCount++;
+      tables.push({rows: [], row: null, cell: null, headerTypes: [], orphanCell: false});
       continue;
     }
     const table = current();
@@ -97,24 +99,32 @@ function readMatchedTable(source, matchesTable, ErrorType) {
     if (closing && tag === "table") {
       endRow(table);
       tables.pop();
-      if (matchesTable(table.rows)) matches.push(table.rows);
+      if ((!strictGradeHeaders || !table.orphanCell && (table.rows.length > 1 ||
+          table.headerTypes.length === table.rows[0]?.length && table.headerTypes.every(t => t === "th"))) &&
+          matchesTable(table.rows)) matches.push(table.rows);
     } else if (tag === "tr") {
       endRow(table);
       if (!closing) table.row = [];
     } else if ((tag === "td" || tag === "th") && table.row !== null) {
       endCell(table);
-      if (!closing) table.cell = [];
+      if (!closing) {
+        table.cell = [];
+        if (!table.rows.length) table.headerTypes.push(tag);
+      }
+    } else if (!closing && (tag === "td" || tag === "th")) {
+      table.orphanCell = true;
     } else if (!closing && tag === "br") {
       addText(" ");
     }
   }
-  if (matches.length !== 1) throw new ErrorType("Expected exactly one known result table");
+  if (matches.length !== 1 || (singleTable && tableCount !== 1)) throw new ErrorType("Expected exactly one known result table",
+    matches.length ? "multiple_tables" : "header_missing");
   return matches[0];
 }
 
-function readKnownRows(source, expectedColumns, ErrorType) {
+function readKnownRows(source, expectedColumns, ErrorType, options) {
   return readMatchedTable(source, ([columns]) => columns && columns.length === expectedColumns.length
-    && expectedColumns.every((column, i) => column === columns[i]), ErrorType).slice(1);
+    && expectedColumns.every((column, i) => column === columns[i]), ErrorType, options).slice(1);
 }
 
 if (typeof module !== "undefined") module.exports = {readKnownRows, readMatchedTable};

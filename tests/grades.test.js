@@ -83,3 +83,30 @@ test("preview fetch retries after errors and reuses one successful asset load", 
   const wrong = createPreviewLoader(() => source.replaceAll("2032-2033", "2040-2041"), parseGradeTable);
   await assert.rejects(wrong(), /Unexpected grade preview data/);
 });
+
+
+test("direct grade view shows each actual term and cache timestamp, without a preview term selector", async () => {
+  const {createView} = require("../web/data/grades.js");
+  function node(tag, className, text) {
+    return {tag, className, _text: text, children: [], set textContent(value) { this._text = value; this.children = []; },
+      get textContent() { return this._text; }, appendChild(child) { this.children.push(child); },
+      addEventListener() {}, setAttribute() {}};
+  }
+  const ids = new Map(["grade-page", "grade-list", "grade-retry", "grade-status", "grade-title", "grade-freshness"]
+    .map((id) => [id, node("stub")]));
+  let snapshot = null;
+  const view = createView((id) => ids.get(id), node, async () => snapshot, {direct: true});
+  await view.enter();
+  assert.match(ids.get("grade-status").textContent, /暂无所选学期的成绩缓存/);
+  snapshot = {rows: grades, stale: true, updatedAt: new Date(0).toISOString()};
+  await view.enter();
+  assert.match(ids.get("grade-freshness").textContent, /正在显示本机缓存.*更新时间/);
+  const records = ids.get("grade-list").children;
+  assert.equal(records.length, grades.length);
+  records.forEach((record, i) => assert.match(record.children[1].textContent,
+    new RegExp(grades[i].semester.endsWith("1") ? "第一学期" : "第二学期")));
+  snapshot = {...snapshot, rows: [], stale: false};
+  await view.enter();
+  assert.match(ids.get("grade-freshness").textContent, /已从学校同步/);
+  assert.match(ids.get("grade-status").textContent, /该学期暂无成绩记录/);
+});

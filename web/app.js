@@ -2,6 +2,7 @@
   "use strict";
   var VIEW_KEY = "snut.view";
   var examView = null, gradeView = null;
+  var vpsExams = !!window.KegeApi && new URLSearchParams(window.location.search).get("vps") === "1";
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
   var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, section: "course", courseScroll: 0, settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null};
   var POEMS = [
@@ -351,7 +352,7 @@
     var poem = POEMS[Math.floor(Math.random() * POEMS.length)];
     $("poem").textContent = "今日一句：" + poem[0] + " —— " + poem[1];
     var preview = data.demo === true && !window.KegeApi;
-    $("exam-entry").hidden = !preview || !examView;
+    $("exam-entry").hidden = !(preview || vpsExams) || !examView;
     $("grade-entry").hidden = !preview || !gradeView;
     if ($(state.section + "-entry").hidden) showSection("course", false);
     setPage("app"); render();
@@ -872,7 +873,9 @@
     });
     window.addEventListener("resize", function () { if (state.data) renderTabs(); });
   }
-  if (window.KegeExams && typeof window.parseExamTable === "function") {
+  if (window.KegeExams && vpsExams) {
+    examView = window.KegeExams.createView($, node, api, function () { return null; }, true);
+  } else if (window.KegeExams && typeof window.parseExamTable === "function") {
     // The sample query is only enabled by the offline preview capability, never by an authenticated backend.
     var previewExamQuery = window.KegeExams.createPreviewQuery(function () {
       return fetch("/data/exams_preview.json", {cache: "no-store"}).then(function (response) {

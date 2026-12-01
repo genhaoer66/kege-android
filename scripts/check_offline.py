@@ -42,7 +42,7 @@ def main():
         ["node", "--check", "web/native/grade_query_mock.js"],
         ["node", "--check", "web/data/exams.js"],
         ["node", "--check", "web/data/grades.js"],
-        ["node", "--test", "tests/timetable.test.js", "tests/crypto.test.js", "tests/session.test.js", "tests/api.test.js", "tests/api_frontend_contract.test.js", "tests/bridge.test.js", "tests/runtime.test.js", "tests/android_store.test.js", "tests/session_restore.test.js", "tests/periods.test.js", "tests/timetable_data.test.js", "tests/local_bridge_client.test.js", "tests/calendar_export.test.js", "tests/exams.test.js", "tests/grades.test.js", "tests/profile.test.js", "tests/exam_queries.test.js", "tests/exam_sync_mock.test.js", "tests/grade_query_mock.test.js", "tests/about_config.test.js", "proto/aes_vectors.test.js"],
+        ["node", "--test", "tests/timetable.test.js", "tests/crypto.test.js", "tests/session.test.js", "tests/direct_session.test.js", "tests/api.test.js", "tests/vps_api.test.js", "tests/api_frontend_contract.test.js", "tests/bridge.test.js", "tests/runtime.test.js", "tests/android_store.test.js", "tests/session_restore.test.js", "tests/periods.test.js", "tests/timetable_data.test.js", "tests/local_bridge_client.test.js", "tests/calendar_export.test.js", "tests/exams.test.js", "tests/grades.test.js", "tests/profile.test.js", "tests/exam_queries.test.js", "tests/exam_sync_mock.test.js", "tests/grade_query_mock.test.js", "tests/about_config.test.js", "proto/aes_vectors.test.js"],
     )
     for command in commands:
         print("+ " + subprocess.list2cmdline(command), flush=True)

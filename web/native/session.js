@@ -24,15 +24,40 @@ function inputValue(html, id) {
   return match ? match[1] : "";
 }
 
+function captchaSwitch(html) {
+  const values = [];
+  // Scan inert inline script text; strings and comments are consumed before
+  // looking for an assignment, and ambiguous declarations are not trusted.
+  const tokens = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*|<!--[^\r\n]*|-->[^\r\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|(?<![\w$.])captchaSwitch\s*=(?!=|>)/g;
+  for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    if (/\s(?:src|type)\s*=/i.test(attributes)) {
+      if (/\ssrc\s*=/i.test(attributes) || !/\stype\s*=\s*(?:"(?:text|application)\/javascript"|'(?:text|application)\/javascript'|(?:text|application)\/javascript(?=\s|$))/i.test(attributes)) continue;
+    }
+    for (const token of body.matchAll(tokens)) {
+      if (!token[0].startsWith("captchaSwitch")) continue;
+      const value = /^\s*(?:"([01])"|'([01])'|([01]))(?=[^\S\r\n]*(?:[;,}\r\n]|\/\/|\/\*|$))/.exec(body.slice(token.index + token[0].length));
+      values.push(value?.[1] ?? value?.[2] ?? value?.[3]);
+    }
+  }
+  return values.length === 1 ? values[0] ?? null : null;
+}
+
 function parseLoginPage(html) {
-  const captcha = /<img\b[^>]*(?:id=["']captchaImg["'][^>]*src|src=["'][^"']+["'][^>]*id=["']captchaImg["'])/i.test(html);
+  const uncommented = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>|<!--[\s\S]*?(?:-->|$)/gi, (tag) => tag.startsWith("<!--") ? "" : tag);
+  const markup = uncommented.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+  const captchaImage = [...markup.matchAll(/<img\b[^>]*>/gi)].find(([tag]) =>
+    /\sid\s*=\s*(?:"captchaImg"|'captchaImg'|captchaImg(?=[\s/>]))/i.test(tag));
+  const source = captchaImage?.[0].match(/\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  const hasCaptchaSource = Boolean(source && (source[1] ?? source[2] ?? source[3]).trim());
+  const switchValue = captchaSwitch(uncommented);
+  const captcha = hasCaptchaSource || (captchaImage ? (switchValue === null ? null : switchValue === "1") : false);
   return {
     execution: inputValue(html, "execution"),
     pwdEncryptSalt: inputValue(html, "pwdEncryptSalt"),
     lt: inputValue(html, "lt"),
     cllt: "userNameLogin",
     dllt: "generalLogin",
-    hasCaptcha: captcha
+    hasCaptcha: captcha, hasCaptchaSource, captchaSwitch: switchValue
   };
 }
 

@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
 "use strict";
 
 // Per-semester cache; legacy unscoped snapshots are not shown as a semester and never cross terms.
@@ -24,6 +24,13 @@ function createAndroidStore(root) {
     },
     async loadSnapshot(semesterId) {
       const raw = call("loadSnapshot", [semesterId]);
+      return raw ? JSON.parse(raw) : null;
+    },
+    async saveExams(snapshot) {
+      if (!call("saveExams", [JSON.stringify(snapshot), snapshot.updated_at])) throw new Error("exam cache save failed");
+    },
+    async loadExams() {
+      const raw = call("loadExams", []);
       return raw ? JSON.parse(raw) : null;
     },
     async listSemesters() {

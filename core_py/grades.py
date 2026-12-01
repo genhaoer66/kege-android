@@ -16,14 +16,27 @@ class GradeParseError(ValueError):
     """Unrecognized or inconsistent grade result, not an empty result."""
 
 
+class GradeNotPublished(GradeParseError):
+    """Known six-column header without grade rows; not an empty snapshot."""
+
+    code = "GRADE_NOT_PUBLISHED"
+
+
 def _valid_grade(value):
     return not value or DECIMAL.fullmatch(value) or GRADE_LABEL.fullmatch(value)
 
 
 def parse_grade_table(source):
     """Read rows in order. Keep display text and separate attempts; omit IDs."""
+    try:
+        restricted = read_known_rows(source, GRADE_COLUMNS[:6], GradeParseError,
+                                     strict=True, single_table=True)
+    except GradeParseError:
+        restricted = None
+    if restricted == []:
+        raise GradeNotPublished("Grades not published")
     results = []
-    for row in read_known_rows(source, GRADE_COLUMNS, GradeParseError):
+    for row in read_known_rows(source, GRADE_COLUMNS, GradeParseError, strict=True):
         if len(row) != len(GRADE_COLUMNS):
             raise GradeParseError("Malformed grade result row")
         semester, _, _, name, kind, credits, overall, final, gpa = row

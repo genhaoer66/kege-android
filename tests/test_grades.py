@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
-from core_py.grades import GradeParseError, parse_grade_table
+from core_py.grades import GradeNotPublished, GradeParseError, parse_grade_table
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "contract/fixtures/grades_synthetic.html").read_text(encoding="utf-8")
@@ -48,3 +48,18 @@ class GradeTableTest(unittest.TestCase):
         for i, bad in enumerate(variants):
             with self.subTest(case=i), self.assertRaises(GradeParseError):
                 parse_grade_table(bad)
+
+    def test_restricted_table_requires_exact_single_header_and_no_data(self):
+        limited = (ROOT / "contract/fixtures/grades_not_published_synthetic.html").read_text(encoding="utf-8")
+        with self.assertRaises(GradeNotPublished) as known:
+            parse_grade_table(limited)
+        self.assertEqual(known.exception.code, "GRADE_NOT_PUBLISHED")
+        empty = SOURCE.split("<tbody>")[0] + "</table>"
+        for bad in (limited + "<table></table>", limited.replace("<th>学分</th>", "<td>学分</td>"),
+                    limited.replace("</tbody>", "<tr></tr></tbody>"),
+                    limited.replace("</tbody>", "<td>synthetic</td></tbody>"),
+                    limited.replace("</tbody>", "<tr><td>synthetic</td></tr></tbody>"),
+                    limited.replace("学分", "unknown"), empty.replace("<th>最终</th>", "<td>最终</td>")):
+            with self.assertRaises(GradeParseError) as rejected:
+                parse_grade_table(bad)
+            self.assertNotIsInstance(rejected.exception, GradeNotPublished)

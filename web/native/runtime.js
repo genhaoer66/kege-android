@@ -10,10 +10,11 @@ const storeApi = typeof require === "function" ? require("./android_store.js") :
 
 function createNativeApi(options) {
   const settings = options || {};
-  if (!settings.authBase || !settings.eamsBase) throw new Error("authBase and eamsBase are required");
+  if (!settings.vps && (!settings.authBase || !settings.eamsBase)) throw new Error("authBase and eamsBase are required");
   const root = settings.root || globalThis;
   const request = settings.request || bridgeApi.createNativeRequest(root);
   const store = settings.store || (storeApi && storeApi.createAndroidStore ? storeApi.createAndroidStore(root) : {});
+  if (settings.vps) return new nativeApi.NativeApi({vpsRequest: request, store});
   const session = new sessionApi.SessionClient({
     request, authBase: settings.authBase, eamsBase: settings.eamsBase,
     service: settings.service, minIntervalMs: settings.minIntervalMs,

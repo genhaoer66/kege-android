@@ -15,6 +15,41 @@
   var challenge = null;
   var usbSync = document.getElementById("usb-fixture-sync");
 
+  if (query.get("vps") === "1") {
+    window.KegeApi = window.KegeRuntime.createNativeApi({vps: true, root: window});
+    window.KegeNetworkLogin = {show: function () { showOnly("login"); }};
+    function reloadVps() { return window.KegeAppReload(); }
+    ["vps-login-form", "vps-settings-form"].forEach(function (id) {
+      var form = document.getElementById(id);
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        var field = form.querySelector("input");
+        var button = form.querySelector("button");
+        var status = form.querySelector("[role=status]");
+        if (button.disabled) return;
+        button.disabled = true;
+        status.textContent = "正在验证访问口令…";
+        try {
+          var pending = window.KegeApi.handle("/api/login", {password: field.value}, "POST");
+          field.value = "";
+          var result = await pending;
+          if (result.status === 200) {
+            status.textContent = "";
+            await reloadVps();
+          } else status.textContent = errorText(result);
+        } catch (_) {
+          status.textContent = "无法连接 VPS，请稍后重试";
+        } finally { button.disabled = false; }
+      });
+    });
+    var vpsSync = document.getElementById("vps-sync");
+    vpsSync.addEventListener("click", function () {
+      vpsSync.disabled = true;
+      reloadVps().finally(function () { vpsSync.disabled = false; });
+    });
+    return;
+  }
+
   function showOnly(id) {
     ["boot", "fatal", "login", "app"].forEach(function (name) {
       var node = document.getElementById(name);

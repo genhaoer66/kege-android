@@ -48,10 +48,13 @@ public final class NetworkActivity extends Activity {
         web.getSettings().setBlockNetworkLoads(true);
         boolean t04Mode = "com.kege.snut.t04test".equals(getPackageName());
         boolean usbFixture = "com.kege.snut.usbfixture".equals(getPackageName());
+        boolean vpsMode = "com.kege.snut.vps".equals(getPackageName());
         String authBase;
         String eamsBase;
         Set<String> allowedHosts = new HashSet<>();
-        if (t04Mode) {
+        if (vpsMode) {
+            authBase = eamsBase = "";
+        } else if (t04Mode) {
             // Endpoints are injected into this ignored, user-operated test build only.
             authBase = T04Config.AUTH_BASE;
             eamsBase = T04Config.EAMS_BASE;
@@ -68,17 +71,17 @@ public final class NetworkActivity extends Activity {
             eamsBase = "http://10.0.2.2:" + eamsPort + "/eams";
             allowedHosts.add("10.0.2.2");
         }
-        bridge = new NativeBridge(web, allowedHosts, !t04Mode, usbFixture);
+        bridge = new NativeBridge(web, allowedHosts, !t04Mode && !vpsMode, usbFixture, vpsMode ? VpsConfig.HOST : null);
         web.addJavascriptInterface(bridge, "NativeBridge");
-        if (!t04Mode && !usbFixture) web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
-        if (!t04Mode && !usbFixture && "1".equals(extra("testClearCookies", "0"))) {
+        if (!t04Mode && !usbFixture && !vpsMode) web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
+        if (!t04Mode && !usbFixture && !vpsMode && "1".equals(extra("testClearCookies", "0"))) {
             // Emulator-only recovery test hook; not present in the T-04 variant.
             bridge.clearCookies();
         }
         if (!t04Mode) {
-            NativeStorageBridge storage = new NativeStorageBridge(this);
+            NativeStorageBridge storage = new NativeStorageBridge(this, vpsMode);
             web.addJavascriptInterface(storage, "NativeStorage");
-            if (!usbFixture) web.addJavascriptInterface(new ReminderSettingsBridge(this), "KegeReminderSettings");
+            if (!usbFixture && !vpsMode) web.addJavascriptInterface(new ReminderSettingsBridge(this), "KegeReminderSettings");
         }
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -99,6 +102,10 @@ public final class NetworkActivity extends Activity {
             }
         });
         setContentView(web);
+        if (vpsMode) {
+            web.loadUrl(HOME + "?vps=1");
+            return;
+        }
         String semesterId = "fixture-term";
         String semesterStart = "";
         String currentWeek = extra("currentWeek", "");

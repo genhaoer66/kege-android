@@ -1,8 +1,32 @@
 """Pure CAS page parsing and result classification."""
 
+import re
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
+
+
+_SWITCH_TOKENS = re.compile(
+    r"/\*[\s\S]*?(?:\*/|$)|//[^\r\n]*|<!--[^\r\n]*|-->[^\r\n]*|"
+    r'''"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|'''
+    r"(?<![\w$.])captchaSwitch\s*=(?!=|>)", re.ASCII,
+)
+_SWITCH_VALUE = re.compile(r'''[^\S\r\n]*(?:"([01])"|'([01])'|([01]))(?=[^\S\r\n]*(?:[;,}\r\n]|//|/\*|$))''')
+
+
+def _captcha_switch(soup):
+    values = []
+    for script in soup.find_all("script"):
+        if script.has_attr("src") or script.get("type", "text/javascript").lower() not in (
+            "text/javascript", "application/javascript",
+        ):
+            continue
+        body = script.string or ""
+        for token in _SWITCH_TOKENS.finditer(body):
+            if token.group().startswith("captchaSwitch"):
+                value = _SWITCH_VALUE.match(body, token.end())
+                values.append(next((part for part in value.groups() if part), None) if value else None)
+    return values[0] if len(values) == 1 else None
 
 
 def parse_login_page(html):
@@ -31,11 +55,13 @@ def parse_login_page(html):
         "dllt": dllt,
     }
 
-    # 页面上始终存在验证码容器，但 <img id="captchaImg"> 初始**没有 src**，
-    # 只有服务端真正要求验证码时才会由 JS 填入图片地址。
-    # 所以判断依据是"有没有 src"，而不是"有没有这个标签"。
-    captcha_img = soup.find("img", {"id": "captchaImg"})
-    has_captcha = bool(captcha_img and (captcha_img.get("src") or "").strip())
+    captcha_img = soup.find("img", {"id": re.compile(r"^captchaImg$", re.I)})
+    has_captcha = False
+    if captcha_img:
+        switch = _captcha_switch(soup)
+        has_captcha = True if (captcha_img.get("src") or "").strip() else (
+            None if switch is None else switch == "1"
+        )
     return params, has_captcha
 
 

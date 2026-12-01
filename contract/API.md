@@ -13,7 +13,7 @@
 | `POST /api/logout` | 已实现 | NativeApi 清理本机凭据、Cookie、按学期课表缓存和设置后才返回成功；纯离线样例不提供账户会话。 |
 | `GET /api/semesters` | 已实现 | 只列本机已经同步并按 `semesterId` 分存的快照；没有本地数据时返回空列表，不请求学校学期接口。 |
 | `GET /api/timetable` | 已实现 | 离线预览返回固定样例；网络桥按注入的当前学期 ID 获取并保存快照。带 `semesterId` 且 `cached=1`，或指定非当前 ID 时，只读该学期本机缓存。前端切换学期时使用此缓存路径。 |
-| `GET /api/exams` | 拟定（联网查询） | 计划书 D1；联网桥仍返回 `501 not_implemented`。普通离线预览的考试入口使用下述独立的本地适配，不发起此 HTTP 请求。 |
+| `GET /api/exams` | VPS 只读快照（当前学期） | 仅 VPS 变体走 HTTPS；普通离线预览使用独立的本地适配，其他未注入测试的联网桥仍返回 `501`。 |
 | `GET /api/grades` | 拟定 | 计划书 D2；App 离线预览读取独立的虚构资产并在本地筛选学期；联网接口当前返回 `not_implemented`。 |
 | `GET /api/profile` | 拟定 | 计划书 D4 个人信息；等待脱敏页面样本，当前返回 `not_implemented`。 |
 | `GET /api/plan` | 不实施 | 用户取消 T-62b 培养方案；为兼容现有占位，仍返回 `not_implemented`（501）。 |
@@ -111,7 +111,6 @@ POST 至少提供一个字段。`campus` 只能是 `south`（南校区）或 `no
 
 以下路径只在等待脱敏页面样本后扩展字段，当前不实现学校请求：
 
-- `/api/exams`：计划必填 `semesterId` 和 `examBatch`，响应 `{semesterId,examBatch,columns,rows}`。`semesterId` 指用户选中的学年学期；`examBatch` 在应用层用 `final` 表示期末考试、`retake` 表示重修考试。两者独立，结果按选中的组合返回，不混用或默认回退到其他学期／批次。
 - 考试筛选有两处独立控件；真实浏览器仅观测到查询表单的请求结构，见 [教务只读端点证据](../docs/SCHOOL-ENDPOINTS.md)。课格的字段名、枚举值及课表的学期 ID 均不是考试请求所用数据的依据；上游批次与返回行的考试类别是两个字段，可不同。尚未实现真实动态选项映射、教务请求或真实结果展示。
 - `/api/grades`：计划使用应用层 `semesterId`，响应 `{semesterId,columns,rows}`；与考试筛选及批次无关。离线成绩解析只返回 `{semester,name,kind,credits,overall,final,gpa}`，`semester` 是页面显示学年学期，不是查询 ID。数值列保留原样文本，空白成绩为 `null`，不输出课程代码和课程序号、不合并同名记录、不换算成绩或绩点。只接受已知表头；结构错误不能视为没有成绩。离线预览的学期标签与样例资产不进入联网构建或本地桥，不用于真实查询。
 - 考试离线解析仅接收已知内容框架的 HTML 文本，不处理登录或外层页面。两端以 `contract/golden/exams_synthetic.json` 对照：`pending` 为页面显示「时间未安排」，`scheduled` 有有效日期和时段，提供明确时点且考试结束时间已过才为 `finished`。`source_status` 保留页面状态文本（如「正常」），不是考试成绩或通过标记。不输出课程序号、座位和备注。
@@ -119,12 +118,25 @@ POST 至少提供一个字段。`campus` 只能是 `south`（南校区）或 `no
 - `/api/evaluate`、`/api/free_listen`、`/api/exemption`：可选 `semesterId`，只读表格响应 `{semesterId,columns,rows}`，绝不提供提交入口。
 - `/api/todo`：计划响应 `{items:[{id,title,course,dueAt}]}`，只读。
 
+### VPS 考试快照 `GET /api/exams`
+
+只读当前学期，无查询参数；所有动态批次一次返回，不要求 `examBatch`。App 在本地选择批次，不将教务筛选字段送给 VPS。示意形状（批次名为虚构值）：
+
+```json
+{"updated_at":"2030-01-01T00:00:00+00:00","updated_ts":1893456000,"batches":[{"label":"示例批次","rows":[]}]}
+```
+
+- `updated_at` 为带时区的 ISO 8601 快照时间，`updated_ts` 为对应 Unix 秒；`batches` 至少有一个条目，`label` 为显示名，`rows` 可为空，仅表示该批次的已识别结果表没有考试行。
+- 行字段仅为 `name/kind/date/start/end/room/status`。日期为 `YYYY-MM-DD`，时段为北京时间 `HH:mm`；`pending` 的日期、时间、地点均为 `null`，`scheduled`/`finished` 的地点也可为 `null`；状态按快照时间判定。不得泄露上游标识、座位、备注或考试情况。
+- 与已有 VPS 登录兼容的 Bearer（HMAC-SHA256，签发日起有效 30 个自然日），`200` 带 `Cache-Control: private, max-age=300`。令牌无效返回 `401 {"code":"auth_required"}`；快照文件缺失返回 `503 {"code":"no_data"}`；文件损坏返回 `502 {"code":"invalid_snapshot"}`。
+- App 独立保存最后一份合法考试快照。VPS 暂不可用时标注本机缓存；令牌失效要求重新输入访问口令，无法识别的数据单独提示，不覆盖已有缓存。退出清除缓存。
+
 ### T-60 回环模拟接口（仅测试注入）
 
 先读 `GET /api/exams/options`，返回 `{mock: true, currentId, semesters: [{id,label}]}`。再调 `GET /api/exams?semesterId=…&examBatch=…`，返回 `{mock: true, semesterId, examBatch, columns, rows}`。选项中的 `mock-term-…` 是本轮查询别名；仅使用模拟页面提供的上游字段发 POST，不接受调用方传入原始学期／项目／批次值，返回的选择范围必须核对一致。
 
 - 同一范围有明确已知表头但无考试行才返回 `200` 和 `rows: []`；页面格式、范围或未识别重定向错误返回 `502`，明确会话失效返回 `401`（不自动登录），拒绝访问返回 `403`，限流返回 `429` 并作废本轮，被新范围取代或在退出时仍在进行的旧查询返回 `409`。
-- 模拟页面选项的读取方式和结果范围回显是测试协议，不代表真实教务页面的格式。模拟适配只允许本机回环，未装入任何 APK；非注入的 `NativeApi` 保持 `501`，不显示联网考试入口。
+- 模拟页面选项的读取方式和结果范围回显是测试协议，不代表真实教务页面的格式。模拟适配只允许本机回环，未装入任何 APK；非 VPS 且未注入测试适配器的 `NativeApi` 保持 `501`，不显示联网考试入口。
 
 ### 未实现接口统一错误
 
@@ -174,3 +186,24 @@ HTTP 状态为 501；不返回空数组冒充查询成功。
 ### G1 HTTP 接入
 
 本机桥把相同的 `{status,body}` 应用契约映射到同源 HTTP JSON。服务端只接受 `GET`、`POST` 和 `application/json`，所有 API 都必须提供启动时生成的 Bearer 口令；非 API 静态前端不需要此头。跨域访问不开放，未列出的写方法拒绝。访问口令由服务随机生成，不能作为浏览器持久化凭据。
+
+### Android direct 变体：内嵌课表、考试与成绩合约
+
+`com.kege.snut.direct` 不启动 HTTP API，也不连接 VPS 或本机桥。与学校的通信只发生在独立原生 `NativeBridge` 实现；WebView 只显示包内资源，不加载或执行学校页面。学号、密码仅在手机和学校 HTTPS 认证服务之间传输，没有第三方服务器。教务的票据回调、Cookie 和查询结果走明文 HTTP，可能被监听或篡改。
+
+每次手动同步是独立轮次：全局请求间隔至少 3 秒、最多 16 个派发请求（含逐跳 SSO），响应体最大 2 MiB。认证只允许固定 HTTPS/443，教务只允许固定 HTTP/80 的 `/eams/` 精确只读路由。路径按首个 `;` 或 `%3b` 截断后匹配，拒绝能隐藏额外路径段的参数。除认证表单外，仅接受 `dataQuery.action`（`tagId=semesterBar<数字>Semester`、`dataType=semesterCalendar`、`empty=true`）和 `courseTableForStd!courseTable.action`（`ignoreHead=1`、`setting.kind=std`、`startWeek=`、非空 `semester.id`、纯数字 `ids`）两个精确 POST 表单；不允许重复或额外字段。
+
+课表用既有解析器生成 `unit_count`、`courses`，附 `semesterId`、`semesterLabel`、`updatedAt`、`stale` 和 `demo:false`，由 `SnapshotStore` 按学期缓存。Direct 显示按星期排列的学期课表，不猜测开学日期。学期选择沿用桌面最近学年及月份策略，缺少有效学期时不猜 ID；缓存切换不触网。限流、无权限、未知跳转、不可识别的空表均不覆盖缓存；从磁盘读取显示「正在显示本机缓存」。验证码只在已识别的认证流程中由用户手工输入，最多三次；出现在教务页则停止。
+
+
+Direct 的考试同步单独开启只读轮次，复用上一次同步课表留下的内存会话。当前学期先 GET `/eams/stdExamTable.action`，校验表单与日历学期并读出 `select[name="examBatch.id"]`；最多四批，逐一 GET `/eams/stdExamTable!examTable.action`。往期先重新验证学期列表，使用入口唯一显式选中的批次作切换表单参数；`POST /eams/stdExamTable.action` 仅接受 `semester.id`、`examBatch.id`、`project.id`。切换回页的学期必须一致，从回页重新读取批次，不沿用原批次。往期结果 GET 发数字批次与毫秒 `_`；原生 GET 白名单不变。只有已知表头及零记录才能确认空结果，未安排课程的旁表不是结果表。考试快照以学期 ID 的 SHA-256 分文件存储；当前选项通过本机索引读取上次校验的学期，旧版未绑定数字学期的考试快照不复用。缓存回读仅访问本机，显示缓存标记和更新时间。
+
+本地 `api.exams()` 不发 HTTP，读取与 VPS 视图兼容的 `updated_at`、`updated_ts`、`batches` 和 `stale` 快照；各批次保留显示标签和规范化考试行，不缓存请求参数。全部批次验证通过后统一写入 `SnapshotStore` 的独立考试缓存；重新打开 App 时显示本机缓存与更新时间，筛选批次不触网。退出清除同时删除课表、考试、成绩快照和凭据。
+
+2026-11-28：成绩独立开启只读轮次，复用课表留下的内存会话，不自动登录、不跟随跳转。默认无查询串 GET `/eams/teach/grade/course/person.action`；唯一有效的结果脚本请求与学期组件值须一致，隐藏 `semester.id` 可空，非空须一致。结果 GET `/eams/teach/grade/course/person!search.action`，只允许 `semesterId`（一至十位 ASCII 数字）、空 `projectType` 和可选数字 `_`（客户端携带毫秒时间戳）。
+
+成绩与考试往期列表都使用 `POST /eams/dataQuery.action`，字段恰为 `tagId`、`dataType=semesterCalendar`、数字 `value`、`empty=false`；入口脚本证明 tag 和当前学期。只扫描已知 JS 对象字面量结构，最多四十条；不执行学校代码，不推算全局且不连续的学期编号，只列出早于当前学期的选项。同步时另发同一路径的 `entityId` 单字段表单（首次为空，也允许一至十位 ASCII 数字），项目值仅取响应唯一显式选中的数字 option。课表原有三字段 `empty=true` 查询仅在课表轮次有效。
+
+成绩切换仍为 `POST /eams/teach/grade/course/person.action`，表单仅 `project.id`、`semester.id`。回页的表单、日历与结果调用须交叉校验并匹配目标才发成绩结果 GET。不发 `historyCourseGrade`。三类新增 POST 均无查询串，原生限定字段集合、拒绝重复项及转义、限制 256 字节并固定表单 Content-Type、对应入口 Referer 和 XMLHttpRequest 请求头。考试和成绩轮次相互隔离；列学期轮次各需两次请求，往期成绩同步五次，往期考试同步最多八次。三秒间隔与十六次单轮上限不变，不自动重新登录、不跟随跳转。
+
+`gradeApi.grades(key)` 仅查选中缓存；默认沿用独立的 `current` 缓存，往期由 `SnapshotStore` 按学期标识的 SHA-256 分文件保存。无缓存返回 `null`；缓存回读返回含 `rows`、`updatedAt`、`stale` 的快照。真机观察到单张六列表仅有精确前六个表头、无数据行：返回 `GRADE_NOT_PUBLISHED`（诊断 `grade_not_published`），不写入缓存。九列零记录仍须有表头证据。权限错误、登录表单或重定向提示重新同步课表；限速、结构变化或写入失败保留旧缓存。诊断只用固定阶段与脱敏结构元数据，不输出参数或正文。

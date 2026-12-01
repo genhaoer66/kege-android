@@ -1,0 +1,172 @@
+package com.kege.snut;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.net.Uri;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Collections;
+
+/** Only built-in assets are rendered. School responses never become WebView documents. */
+public final class DirectActivity extends Activity {
+    private static final String LOCAL = "https://kege.invalid";
+    private WebView web;
+    private DirectNativeBridge bridge;
+
+    @Override public void onCreate(Bundle instance) {
+        super.onCreate(instance);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        web = new WebView(this);
+        web.setImportantForAutofill(WebView.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setBlockNetworkLoads(true);
+        bridge = new DirectNativeBridge(web);
+        web.addJavascriptInterface(bridge, "NativeBridge");
+        web.addJavascriptInterface(new DirectStorage(this), "NativeStorage");
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
+
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if ("GET".equals(request.getMethod()) && "https".equals(uri.getScheme()) &&
+                        "kege.invalid".equals(uri.getEncodedAuthority())) {
+                    String path = uri.getEncodedPath();
+                    if (path != null && path.matches("/(index\\.html|(?:style|direct)\\.css|native/(crypto|parse_timetable|parse_html_table|parse_exams|parse_grades|api|session|direct_session|direct_app|bridge)\\.js|data/(exams|grades|timetable)\\.js)")) {
+                        String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : "application/javascript";
+                        try { return new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1))); }
+                        catch (IOException ignored) { }
+                    }
+                }
+                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                    Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+            }
+        });
+        setContentView(web);
+        web.loadUrl(LOCAL + "/index.html");
+    }
+
+    @Override protected void onDestroy() {
+        bridge.close();
+        setContentView(new android.view.View(this));
+        web.destroy();
+        super.onDestroy();
+    }
+
+    public static final class DirectStorage {
+        private final CredentialStore credentials;
+        private final SnapshotStore snapshots;
+
+        private final SnapshotStore exams;
+        private final SnapshotStore grades;
+
+        DirectStorage(Activity activity) {
+            credentials = new CredentialStore(activity);
+            snapshots = new SnapshotStore(activity);
+            exams = new SnapshotStore(activity, "exams");
+            grades = new SnapshotStore(activity, "grades");
+        }
+
+        @JavascriptInterface public String loadCredentials() {
+            try {
+                CredentialStore.Credentials c = credentials.load();
+                return c == null ? "" : new JSONObject().put("username", c.username).put("password", c.password).toString();
+            } catch (Exception ignored) { return ""; }
+        }
+
+        @JavascriptInterface public boolean saveCredentials(String username, String password) {
+            try { credentials.save(username, password); return true; }
+            catch (Exception ignored) { return false; }
+        }
+
+        @JavascriptInterface public boolean clearCredentials() {
+            try { credentials.clear(); return true; }
+            catch (Exception ignored) { return false; }
+        }
+
+        @JavascriptInterface public boolean saveSnapshot(String json, String at, String id) {
+            try { snapshots.save(id, json, at); return true; }
+            catch (Exception ignored) { return false; }
+        }
+
+        @JavascriptInterface public String loadSnapshot(String id) {
+            try { return snapshots.load(id); }
+            catch (Exception ignored) { return ""; }
+        }
+
+        @JavascriptInterface public String listSemesters() {
+            try { return snapshots.listSemesters(); }
+            catch (Exception ignored) { return "[]"; }
+        }
+
+        @JavascriptInterface public boolean saveExams(String json, String updatedAt, String key, boolean current) {
+            if (key == null || !key.matches("[0-9]{1,10}")) return false;
+            if (json == null || json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2 * 1024 * 1024) return false;
+            try {
+                exams.save(key, json, updatedAt);
+                if (current) exams.save("current", new org.json.JSONObject().put("target", key).toString(), updatedAt);
+                return true;
+            }
+            catch (Exception ignored) { return false; }
+        }
+
+        @JavascriptInterface public String loadExams(String key) {
+            if (key == null || !("current".equals(key) || key.matches("[0-9]{1,10}"))) return "";
+            try {
+                String value = exams.load(key);
+                if (!"current".equals(key) || value == null) return value;
+                // The legacy current snapshot has no verified numeric semester, so do not reuse it.
+                String target = new org.json.JSONObject(value).optString("target");
+                return target.matches("[0-9]{1,10}") ? exams.load(target) : "";
+            }
+            catch (Exception ignored) { return ""; }
+        }
+
+        @JavascriptInterface public String listExamSemesters() {
+            try { return exams.listSemesters(); }
+            catch (Exception ignored) { return "[]"; }
+        }
+
+        @JavascriptInterface public boolean saveGrades(String json, String updatedAt, String key) {
+            if (!gradeKey(key)) return false;
+            if (json == null || json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2 * 1024 * 1024) return false;
+            try { grades.save(key, json, updatedAt); return true; }
+            catch (Exception ignored) { return false; }
+        }
+
+        @JavascriptInterface public String loadGrades(String key) {
+            if (!gradeKey(key)) return null;
+            try { return grades.load(key); }
+            catch (Exception ignored) { return ""; }
+        }
+
+        private boolean gradeKey(String key) {
+            return key != null && key.matches("current|[0-9]{1,10}");
+        }
+
+        @JavascriptInterface public String listGradeSemesters() {
+            try { return grades.listSemesters(); }
+            catch (Exception ignored) { return "[]"; }
+        }
+
+        @JavascriptInterface public boolean clearSnapshot() {
+            boolean cleared = true;
+            try { snapshots.clear(); }
+            catch (Exception ignored) { cleared = false; }
+            try { exams.clear(); }
+            catch (Exception ignored) { cleared = false; }
+            try { grades.clear(); }
+            catch (Exception ignored) { cleared = false; }
+            return cleared;
+        }
+    }
+}

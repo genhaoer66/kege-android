@@ -59,7 +59,8 @@
         publish("loading");
         return Promise.resolve().then(function () { return request(path); }).then(function (result) {
           if (id !== revision) return;
-          if (result.status !== 200 || !accept(result.body)) throw new Error("Invalid exam result");
+          if (result.status !== 200) { publish("error", result.body); return; }
+          if (!accept(result.body)) throw new Error("Invalid exam result");
           publish("ready", result.body);
         }).catch(function () { if (id === revision) publish("error"); });
       }
@@ -126,11 +127,11 @@
     };
   }
 
-  function createView($, node, request, getStorage) {
+  function createView($, node, request, getStorage, vps, {readOnly = false} = {}) {
     var term = $("exam-term"), batch = $("exam-batch"),
       output = $("exam-output"), message = $("exam-result-message"), list = $("exam-list"),
       retry = $("exam-retry"), filters = $("exam-filters"), status = $("exam-status");
-    var query, catalogReady = false, latestResult = null, editor = null;
+    var query, catalogReady = false, latestResult = null, editor = null, snapshot = null;
     var supplements = createSupplementStore(getStorage), triggers = new Map();
     function closeEditor(focus) {
       if (!editor) return false;
@@ -186,9 +187,13 @@
       status.textContent = text;
     }
     function renderRows(result) {
-      var rows = result.rows, keys = uniqueSupplementKeys(result);
-      if (!rows.length) { showState("empty", "此学期、此批次没有考试安排。"); return; }
-      showState("ready", "共 " + rows.length + " 项考试");
+      var rows = result.rows, keys = readOnly ? [] : uniqueSupplementKeys(result);
+      var cacheNote = result.stale ? "正在显示本机缓存。" : "";
+      if (readOnly && result.updatedAt) cacheNote += "更新时间：" + new Intl.DateTimeFormat("zh-CN", {
+        dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Shanghai"
+      }).format(new Date(result.updatedAt)) + "（北京时间）。";
+      if (!rows.length) { showState("empty", cacheNote + "此学期、此批次没有考试安排。"); return; }
+      showState("ready", cacheNote + "共 " + rows.length + " 项考试");
       rows.forEach(function (row, index) {
         var item = node("li", "exam-item"), date = node("div", "exam-date"),
           detail = node("div", "exam-detail"), heading = node("div", "exam-item-heading"),
@@ -232,10 +237,29 @@
         list.appendChild(item);
       });
     }
+    function renderBatch() {
+      if (snapshot && snapshot.batches[batch.value]) {
+        latestResult = {demo: false, rows: snapshot.batches[batch.value].rows, stale: snapshot.stale, updatedAt: snapshot.updated_at};
+        renderRows(latestResult);
+      }
+    }
     query = createLatestQuery(request, function (phase, value) {
       if (phase === "loading") { showState("loading", "正在加载考试安排…"); return; }
       if (phase === "error") {
+        if (vps && value && value.error) { showState("error", value.error); return; }
         showState("error", catalogReady ? "暂时无法读取此组合的考试安排。" : "无法加载考试筛选选项。");
+        return;
+      }
+      if (vps) {
+        snapshot = value;
+        batch.textContent = "";
+        value.batches.forEach(function (entry, index) {
+          var option = node("option", null, entry.label);
+          option.value = String(index);
+          batch.appendChild(option);
+        });
+        filters.disabled = false;
+        renderBatch();
         return;
       }
       if (!catalogReady) {
@@ -256,6 +280,11 @@
       renderRows(value);
     });
     function refresh() {
+      if (vps) {
+        snapshot = null;
+        filters.disabled = true;
+        return query.run(API, function (body) { return body && Array.isArray(body.batches) && body.batches.length > 0; });
+      }
       if (!catalogReady) {
         return query.run(OPTIONS, function (body) {
           return body && body.demo === true && Array.isArray(body.semesters) &&
@@ -270,14 +299,23 @@
         });
     }
     term.addEventListener("change", refresh);
-    batch.addEventListener("change", refresh);
+    batch.addEventListener("change", vps ? renderBatch : refresh);
     retry.addEventListener("click", function () {
       $("exam-title").focus({preventScroll: true});
       refresh();
     });
     return {
       enter: refresh,
-      leave: function () { query.cancel(); closeEditor(false); },
+      leave: function () {
+        query.cancel();
+        closeEditor(false);
+        if (vps) {
+          snapshot = latestResult = null;
+          batch.textContent = "";
+          filters.disabled = true;
+          showState("idle", "");
+        }
+      },
       closeEditor: closeEditor
     };
   }

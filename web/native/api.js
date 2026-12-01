@@ -9,6 +9,14 @@ const timetableData = typeof require === "function" ? require("../data/timetable
 const GET = "GET";
 const POST = "POST";
 
+function decodeVpsBody(body) {
+  if (typeof body === "string") return body;
+  if (body instanceof Uint8Array || body instanceof ArrayBuffer) {
+    return new TextDecoder("utf-8", {fatal: true}).decode(body);
+  }
+  throw new TypeError("Invalid VPS response body");
+}
+
 function response(status, body) { return {status, body}; }
 function failure(status, code, error, extra) {
   return response(status, Object.assign({code, error}, extra || {}));
@@ -24,17 +32,45 @@ function mapError(error) {
   return failure(status, error.code, error.message);
 }
 
+const EXAM_FIELDS = ["name", "kind", "date", "start", "end", "room", "status"];
+function normalizeExamSnapshot(data) {
+  if (!data || !Number.isSafeInteger(data.updated_ts) || data.updated_ts <= 0 ||
+      typeof data.updated_at !== "string" || Math.floor(Date.parse(data.updated_at) / 1000) !== data.updated_ts ||
+      !Array.isArray(data.batches) || !data.batches.length) return null;
+  const batches = [];
+  const text = value => typeof value === "string" && !!value.trim();
+  const hour = value => typeof value === "string" && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value);
+  for (const batch of data.batches) {
+    if (!batch || !text(batch.label) || !Array.isArray(batch.rows)) return null;
+    const rows = [];
+    for (const row of batch.rows) {
+      if (!row || !text(row.name) || !text(row.kind) || !(row.room === null || text(row.room))) return null;
+      if (row.status === "pending") {
+        if ([row.date, row.start, row.end, row.room].some(value => value !== null)) return null;
+      } else if (!["scheduled", "finished"].includes(row.status) ||
+          typeof row.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) ||
+          !Number.isFinite(Date.parse(row.date)) || new Date(row.date).toISOString().slice(0, 10) !== row.date ||
+          !hour(row.start) || !hour(row.end) || row.start >= row.end) return null;
+      rows.push(Object.fromEntries(EXAM_FIELDS.map(key => [key, row[key]])));
+    }
+    batches.push({label: batch.label, rows});
+  }
+  return {updated_at: data.updated_at, updated_ts: data.updated_ts, batches, stale: false};
+}
+
 class NativeApi {
   constructor(options) {
     const settings = options || {};
-    if (!settings.session) throw new TypeError("session is required");
+    if (!settings.session && !settings.vpsRequest) throw new TypeError("session is required");
     this.session = settings.session;
+    this.vpsRequest = settings.vpsRequest || null;
     this.store = settings.store || {};
     this.clearTransport = settings.clearTransport || null;
     // 仅测试显式注入；常规运行时不提供考试同步实现。
     this.examQuery = settings.examQuery || null;
+    this.examRevision = 0;
     this.now = settings.now || function () { return new Date(); };
-    this.semesterId = settings.semesterId;
+    this.semesterId = this.vpsRequest ? "vps" : settings.semesterId;
     this.semesterStart = settings.semesterStart || null;
     this.currentWeek = Number.isInteger(settings.currentWeek) ? settings.currentWeek : null;
     this.pendingCredentials = null;
@@ -62,6 +98,10 @@ class NativeApi {
       if (route === "/api/settings" && requestMethod === GET) return response(200, await this.getSettings());
       if (route === "/api/settings" && requestMethod === POST) return response(200, await this.setSettings(requestBody));
       if (route === "/api/exams" || route === "/api/exams/options") {
+        if (this.vpsRequest && route === "/api/exams" && requestMethod === GET) {
+          if (parsedPath.search) return failure(400, "BAD_REQUEST", "VPS 仅提供当前学期考试快照");
+          return await this.vpsExams();
+        }
         if (this.examQuery && requestMethod === GET) return await this.exams(route, parsedPath.searchParams);
         return failure(501, "not_implemented", "此接口当前未实现");
       }
@@ -71,6 +111,33 @@ class NativeApi {
     } catch (error) {
       return mapError(error);
     }
+  }
+
+  async vpsExams() {
+    const revision = ++this.examRevision;
+    const cancelled = () => failure(409, "EXAM_CONTEXT_CHANGED", "考试查询已取消");
+    let upstream;
+    try { upstream = await this.vpsRequest({method: GET, url: "/api/exams"}); }
+    catch (_) { upstream = null; }
+    if (revision !== this.examRevision) return cancelled();
+    if (upstream && upstream.status === 401) {
+      return failure(401, "AUTH_REQUIRED", "VPS 登录已失效，请在设置中重新输入访问口令。");
+    }
+    if (!upstream || upstream.status === 503 || upstream.status === 599) {
+      try {
+        const saved = normalizeExamSnapshot(await this.store.loadExams());
+        if (revision !== this.examRevision) return cancelled();
+        if (saved) return response(200, {...saved, stale: true});
+      } catch (_) { /* A missing or invalid cache is not an empty result. */ }
+      return revision === this.examRevision ? failure(503, "NO_DATA", "考试快照暂不可用，本机暂无缓存。") : cancelled();
+    }
+    let snapshot = null;
+    if (upstream.status === 200) {
+      try { snapshot = normalizeExamSnapshot(JSON.parse(decodeVpsBody(upstream.body))); } catch (_) { /* invalid snapshot */ }
+    }
+    if (!snapshot) return failure(502, "INVALID_UPSTREAM_DATA", "无法识别 VPS 考试快照，未覆盖本机缓存。");
+    try { await this.store.saveExams(snapshot); } catch (_) { /* Fresh validated data is still usable. */ }
+    return revision === this.examRevision ? response(200, snapshot) : cancelled();
   }
 
   async exams(route, params) {
@@ -95,6 +162,16 @@ class NativeApi {
   }
 
   async login(body) {
+    if (this.vpsRequest) {
+      if (typeof body.password !== "string" || body.password.length > 1024) {
+        return failure(400, "BAD_REQUEST", "请输入有效的 VPS 访问口令");
+      }
+      const result = await this.vpsRequest({method: POST, url: "/api/login", body: JSON.stringify({password: body.password})});
+      if (result.status === 200) return response(200, {authenticated: true});
+      if (result.status === 401) return failure(401, "AUTH_REJECTED", "VPS 访问口令不正确");
+      if (result.status === 429) return failure(429, "RATE_LIMITED", "尝试次数过多，请稍后重试");
+      return failure(503, "OFFLINE", "无法连接 VPS 或保存令牌，请稍后重试");
+    }
     if (this.examQuery) {
       this.authenticated = false;
       this.examQuery.clear();
@@ -206,12 +283,54 @@ class NativeApi {
     return response(200, snapshot);
   }
 
+  async _fetchVpsSnapshot() {
+    let issue = failure(502, "INVALID_UPSTREAM_DATA", "VPS 课表响应无效，本机暂无缓存");
+    try {
+      const upstream = await this.vpsRequest({method: GET, url: "/api/timetable"});
+      if (upstream.status === 200) {
+        const data = JSON.parse(decodeVpsBody(upstream.body));
+        const isoDay = function (value) {
+          if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+          const date = new Date(value);
+          return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+        };
+        const positive = function (n) { return Number.isSafeInteger(n) && n > 0; };
+        if (!data || !positive(data.updated_ts) || !positive(data.unit_count) ||
+            !isoDay(data.server_today) || !(data.semester_start === null || isoDay(data.semester_start)) ||
+            !(data.current_week === null || Number.isSafeInteger(data.current_week)) || !Array.isArray(data.courses)) {
+          throw new Error("Invalid VPS snapshot");
+        }
+        const courses = data.courses.map(function (course) {
+          if (!course || typeof course.name !== "string" || !course.name.trim() ||
+              typeof course.teachers !== "string" || typeof course.room !== "string" ||
+              !Number.isInteger(course.day) || course.day < 0 || course.day > 6 ||
+              !Array.isArray(course.units) || !course.units.length ||
+              !course.units.every(function (unit) { return Number.isInteger(unit) && unit >= 0 && unit < data.unit_count; }) ||
+              !Array.isArray(course.weeks) || !course.weeks.every(positive)) throw new Error("Invalid VPS course");
+          const {name, teachers, room, day, units, weeks} = course;
+          return {name, teachers, room, day, units, weeks};
+        });
+        const stamp = new Date(data.updated_ts * 1000).toISOString();
+        const snapshot = {demo: false, semesterId: "vps", semesterLabel: "VPS 课表",
+          semester_start: data.semester_start, server_today: data.server_today,
+          current_week: data.current_week, unit_count: data.unit_count, courses,
+          updatedAt: stamp, updated_at: stamp, updated_ts: data.updated_ts, stale: false};
+        await this.store.saveSnapshot(snapshot, stamp, "vps");
+        return response(200, snapshot);
+      }
+      if (upstream.status === 401) issue = failure(401, "AUTH_REQUIRED", "请输入 VPS 访问口令");
+      else if (upstream.status === 503 || upstream.status === 599) issue = failure(503, "OFFLINE", "VPS 暂不可用，本机暂无缓存");
+    } catch (_) { /* Never overwrite a known snapshot with a failed response. */ }
+    return await this.cachedSnapshot("vps") || issue;
+  }
+
   async timetable(requestedSemester, cachedOnly) {
     const semesterId = requestedSemester || this.semesterId;
     if (cachedOnly || (requestedSemester && requestedSemester !== this.semesterId)) {
       const cached = await this.cachedSnapshot(semesterId);
       return cached || failure(404, "NO_SNAPSHOT", "本机没有该学期的已同步课表");
     }
+    if (this.vpsRequest) return this._fetchVpsSnapshot();
     if (!this.authenticated && (semesterId == null || semesterId === "")) {
       return failure(501, "not_implemented", "当前学期记录尚未就绪");
     }
@@ -281,6 +400,11 @@ class NativeApi {
   }
 
   async logout() {
+    this.examRevision++;
+    if (this.vpsRequest) {
+      await this.store.clear();
+      return response(200, {ok: true});
+    }
     if (this.examQuery) {
       this.authenticated = false;
       this.examQuery.clear();
@@ -366,7 +490,7 @@ class NativeApi {
     return next;
   }
 }
-const api = {NativeApi, mapError};
+const api = {NativeApi, mapError, normalizeExamSnapshot};
 if (typeof module !== "undefined") module.exports = api;
 else globalThis.KegeApiFactory = api;
 }());

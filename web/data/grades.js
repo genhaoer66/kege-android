@@ -23,21 +23,22 @@
     if (!TERMS.includes(term)) throw new RangeError("Unknown preview term");
     return rows.filter(function (row) { return row.semester === term; });
   }
-  function createView($, node, load) {
+  function createView($, node, load, {direct = false} = {}) {
     var page = $("grade-page"), term = $("grade-term"),
       list = $("grade-list"), retry = $("grade-retry"), status = $("grade-status"), title = $("grade-title");
     var ticket = 0, rows = null;
-    TERMS.forEach(function (key) {
+    if (!direct) TERMS.forEach(function (key) {
       var option = node("option", null, termLabel(key));
       option.value = key;
       term.appendChild(option);
     });
     function showRows() {
-      var result = rowsForTerm(rows, term.value);
+      var result = direct ? rows : rowsForTerm(rows, term.value);
       list.textContent = "";
       result.forEach(function (row) {
         var item = node("li", "grade-row"), metrics = node("dl", "grade-metrics");
         item.appendChild(node("h3", null, row.name));
+        if (direct) item.appendChild(node("p", "grade-kind", termLabel(row.semester)));
         if (row.kind) item.appendChild(node("p", "grade-kind", row.kind));
         METRICS.forEach(function (metric) {
           var group = node("div");
@@ -48,29 +49,39 @@
         item.appendChild(metrics);
         list.appendChild(item);
       });
-      status.textContent = result.length ? "共 " + result.length + " 条成绩记录" : "此样例学期暂无成绩记录。";
+      status.textContent = result.length ? "共 " + result.length + " 条成绩记录" : (direct ? "该学期暂无成绩记录。" : "此样例学期暂无成绩记录。");
     }
     function refresh() {
       var stamp = ++ticket;
-      status.textContent = "正在加载成绩样例…";
+      status.textContent = direct ? "正在读取本机成绩…" : "正在加载成绩样例…";
+      if (direct) $("grade-freshness").textContent = "";
       list.textContent = "";
       list.setAttribute("aria-busy", "true");
       retry.hidden = true;
-      term.disabled = true;
-      load().then(function (data) {
+      if (term) term.disabled = true;
+      return load().then(function (data) {
         if (stamp !== ticket || page.hidden) return;
-        rows = data;
-        term.disabled = false;
+        if (direct) {
+          if (!data) {
+            status.textContent = "本机暂无所选学期的成绩缓存。";
+            list.setAttribute("aria-busy", "false");
+            return;
+          }
+          $("grade-freshness").textContent = (data.stale ? "正在显示本机缓存" : "已从学校同步") +
+            " · 更新时间：" + new Date(data.updatedAt).toLocaleString();
+        }
+        rows = direct ? data.rows : data;
+        if (term) term.disabled = false;
         showRows();
         list.setAttribute("aria-busy", "false");
       }).catch(function () {
         if (stamp !== ticket || page.hidden) return;
-        status.textContent = "成绩样例加载失败，请重试。";
+        status.textContent = direct ? "本机成绩读取失败，请重试。" : "成绩样例加载失败，请重试。";
         list.setAttribute("aria-busy", "false");
         retry.hidden = false;
       });
     }
-    term.addEventListener("change", function () { if (rows && TERMS.includes(term.value)) showRows(); });
+    if (term) term.addEventListener("change", function () { if (rows && TERMS.includes(term.value)) showRows(); });
     retry.addEventListener("click", function () { title.focus({preventScroll: true}); refresh(); });
     return {enter: refresh, leave: function () { ++ticket; }};
   }

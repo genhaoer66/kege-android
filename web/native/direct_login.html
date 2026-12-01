@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<title>课格 · 学校直连</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/direct.css">
+<script defer src="/native/crypto.js"></script>
+<script defer src="/native/parse_timetable.js"></script>
+<script defer src="/native/session.js"></script>
+<script defer src="/native/bridge.js"></script>
+<script defer src="/native/parse_html_table.js"></script>
+<script defer src="/native/parse_exams.js"></script>
+<script defer src="/native/parse_grades.js"></script>
+<script defer src="/data/timetable.js"></script>
+<script defer src="/native/api.js"></script>
+<script defer src="/data/exams.js"></script>
+<script defer src="/data/grades.js"></script>
+<script defer src="/native/direct_session.js"></script>
+<script defer src="/native/direct_app.js"></script>
+</head>
+<body class="direct">
+<main>
+<header><p class="direct-kicker">课格 / 学校直连</p><h1>我的课表</h1></header>
+<section id="result" hidden aria-labelledby="term-title">
+  <h2 id="term-title"></h2>
+  <p id="freshness" role="status"></p>
+  <label for="cache-term">查看本机已同步学期</label>
+  <select id="cache-term"></select>
+  <div id="courses"></div>
+</section>
+<details id="sync" open>
+  <summary>从学校同步课表</summary>
+  <p class="direct-notice">学号和密码仅用于 HTTPS 学校认证。教务回调、课表和考试读取使用明文 HTTP，票据、教务 Cookie 和教学数据可能被监听或篡改。请仅在信任的网络上同步。</p>
+  <form id="direct-form" autocomplete="off">
+    <fieldset id="credentials">
+      <label for="username">学号</label><input id="username" autocapitalize="off" spellcheck="false" required>
+      <label for="password">密码</label><input id="password" type="password" required>
+      <label class="direct-check"><input id="remember" type="checkbox"> 在本机加密记住账号密码</label>
+    </fieldset>
+    <fieldset id="challenge" hidden disabled>
+      <label for="captcha" id="challenge-label">图形验证码</label>
+      <img id="captcha-image" alt="学校图形验证码">
+      <button class="secondary" id="refresh-captcha" type="button">换一张</button>
+      <input id="captcha" autocapitalize="off" spellcheck="false" required>
+    </fieldset>
+    <button class="primary" id="submit" type="submit">登录并同步课表</button>
+    <button class="secondary" id="cancel" type="button" hidden>取消本轮</button>
+  </form>
+</details>
+<p id="sync-status" role="status"></p>
+<details id="exam-entry" class="exam-page">
+  <summary id="exam-title" tabindex="-1">考试安排</summary>
+  <p class="exam-notice">显示所选学期的考试安排，时间为北京时间。</p>
+  <label for="exam-picker">考试学期</label>
+  <select id="exam-picker"><option value="current">学校默认学期</option></select>
+  <button class="secondary" id="exam-terms" type="button">获取往期学期</button>
+  <button class="primary" id="sync-exams" type="button">同步所选学期</button>
+  <p id="exam-round-status" role="status"></p>
+  <fieldset id="exam-filters" class="exam-filters" disabled>
+    <legend class="sr-only">考试筛选</legend>
+    <select id="exam-term" hidden></select>
+    <div><label for="exam-batch">考试批次</label><select id="exam-batch"></select></div>
+  </fieldset>
+  <p id="exam-status" class="sr-only" role="status" aria-live="polite"></p>
+  <section id="exam-output" aria-label="考试查询结果">
+    <p id="exam-result-message" class="exam-result-message"></p>
+    <button id="exam-retry" type="button" class="secondary" hidden>重新读取本机缓存</button>
+    <ul id="exam-list" class="exam-list"></ul>
+  </section>
+</details>
+<details id="grade-entry" class="grade-page">
+  <summary id="grade-title" tabindex="-1">成绩查询</summary>
+  <section id="grade-page" aria-label="成绩查询结果">
+    <label for="grade-picker">成绩学期</label>
+    <select id="grade-picker"><option value="current">学校默认学期</option></select>
+    <button class="secondary" id="grade-terms" type="button">获取往期学期</button>
+    <button class="primary" id="sync-grades" type="button">同步所选学期</button>
+    <p id="grade-round-status" role="status"></p>
+    <p id="grade-freshness"></p>
+    <p id="grade-status" class="exam-result-message" role="status"></p>
+    <button id="grade-retry" type="button" class="secondary" hidden>重新读取本机缓存</button>
+    <ul id="grade-list" class="exam-list" aria-label="成绩记录"></ul>
+  </section>
+</details>
+<textarea id="sync-diagnostic" aria-label="脱敏诊断（可选中复制）" rows="5" readonly hidden></textarea>
+<footer><button class="secondary" id="clear" type="button">退出登录并清除</button></footer>
+<dialog id="clear-dialog" aria-labelledby="clear-title">
+  <h2 id="clear-title">清除本机数据？</h2>
+  <p>将清除本机的账号密码、会话和全部课表、考试和成绩缓存。换账号前请先清除。</p>
+  <button class="secondary" id="keep" type="button" autofocus>保留</button>
+  <button class="secondary" id="clear-confirm" type="button">确认清除</button>
+</dialog>
+</main>
+</body>
+</html>

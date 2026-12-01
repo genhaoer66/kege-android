@@ -1,7 +1,8 @@
-"""Build isolated local-mock and user-operated T-04 Android APK variants."""
+"""Build isolated local-mock, T-04, USB fixture, direct and VPS snapshot Android APK variants."""
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +14,10 @@ from probe_certificates import create_certificates
 ROOT = Path(__file__).resolve().parents[1]
 MOCK_APP = ROOT / "android/network_app"
 T04_APP = ROOT / "android/t04_app"
+DIRECT_APP = ROOT / "android/direct_app"
+DIRECT_NATIVE = ["crypto.js", "parse_timetable.js", "session.js", "bridge.js", "direct_session.js", "direct_app.js",
+                 "parse_html_table.js", "parse_exams.js", "parse_grades.js", "api.js"]
+VPS_APP = ROOT / "android/vps_app"
 USB_APP = ROOT / "android/usb_fixture"
 NETWORK_SOURCES = sorted((ROOT / "android/network/src").rglob("*.java")) + sorted(
     (MOCK_APP / "src").rglob("*.java")
@@ -39,7 +44,7 @@ def json_string(value):
     return json.dumps(value, ensure_ascii=True)
 
 
-def network_index(t04=False, usb=False):
+def network_index(t04=False, usb=False, vps=False):
     if t04:
         return (ROOT / "web/native/t04_login.html").read_text(encoding="utf-8")
     source = (ROOT / "web/index.html").read_text(encoding="utf-8")
@@ -51,6 +56,20 @@ def network_index(t04=False, usb=False):
     if marker not in source or boot_marker not in source:
         raise SystemExit("web/index.html injection marker is missing")
     source = "\n".join(line for line in source.split("\n") if not any(marker in line for marker in (" data-grade-preview>", " data-profile-preview>", ' data-about-preview="offline"')))
+    if vps:
+        login = (ROOT / "web/native/vps_login.html").read_text(encoding="utf-8")
+        source = source.replace("虚构样例，非真实考试安排。时间为北京时间。", "当前学期 · 来自 VPS 快照。时间为北京时间。", 1)
+        source = source.replace('<div><label for="exam-term">', '<div hidden><label for="exam-term">', 1)
+        source = source.replace('id="exam-filters" class="exam-filters"', 'id="exam-filters" class="exam-filters exam-filters-current"', 1)
+        source = source.replace('将清除本机保存的 VPS 令牌与课表缓存。', '将清除本机保存的 VPS 令牌、课表与考试缓存。')
+        source = source.replace('<p id="settings-error"',
+            '<form id="vps-settings-form"><label for="vps-settings-password">VPS 访问口令</label>'
+            '<input id="vps-settings-password" type="password" autocomplete="off" placeholder="公开模式可留空">'
+            '<button type="submit" class="settings-secondary">更新访问口令</button>'
+            '<p class="settings-hint">仅访问你自管的 VPS；令牌失效时在这里重新输入口令。</p>'
+            '<p role="status"></p></form><p id="settings-error"', 1)
+        source = source.replace("将清除本机保存的账号、Cookie 与课表缓存，并取消课前提醒。",
+                                "将清除本机保存的 VPS 令牌、课表与考试缓存。")
     if usb:
         login = "\n".join(line for line in login.split("\n") if not line.startswith(
             ('<label for="login-username"', '<label for="login-password"')))
@@ -63,6 +82,10 @@ def network_index(t04=False, usb=False):
     source = source.replace(marker, scripts + "\n" + marker, 1)
     if usb:
         source = source.replace("<title>课格 · 离线样例</title>", "<title>课格 · USB 同步测试</title>")
+    elif vps:
+        source = source.replace("离线样例", "VPS 快照", 2)
+        source = source.replace('<p id="bar-update">VPS 快照</p>',
+            '<p id="bar-update">VPS 快照</p><button id="vps-sync" class="secondary" type="button">同步课表</button>', 1)
     elif t04:
         source = source.replace("<title>课格 · 离线样例</title>", "<title>课格 · T-04 手动验证</title>")
         source = source.replace('<p id="bar-update">离线样例</p>', '<p id="bar-update">手动验证</p>')
@@ -83,9 +106,40 @@ def t04_endpoints():
     return auth_base, eams_base
 
 
+def vps_host():
+    host = os.environ.get("KEGE_VPS_HOST", "").strip()
+    if not host:
+        path = Path.home() / ".kege-secrets" / "vps.env"
+        try:
+            if path.is_symlink():
+                raise SystemExit("VPS configuration must not be a symbolic link")
+            for line in path.read_text(encoding="utf-8-sig").splitlines():
+                key, _, value = line.partition("=")
+                if key.strip() == "VPS_HOST":
+                    host = value.strip()
+                    break
+        except FileNotFoundError:
+            pass
+        except (OSError, UnicodeError):
+            raise SystemExit("Unable to read local VPS configuration") from None
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    host = host.lower()
+    if len(host) > 253 or not re.fullmatch(rf"(?:{label}\.)+[a-z]{{2,63}}", host):
+        raise SystemExit("VPS build requires a DNS hostname via KEGE_VPS_HOST or VPS_HOST in vps.env")
+    return host
+
+
 def build(variant):
     is_t04 = variant == "t04"
     is_usb = variant == "usb"
+    is_vps = variant == "vps"
+    is_direct = variant == "direct"
+    system_ca_only = is_t04 or is_vps or is_direct
+    sources = (sorted((DIRECT_APP / "src").rglob("*.java")) +
+               [ROOT / "android/network/src/com/kege/snut" / name for name in ("CredentialStore.java", "SnapshotStore.java")]
+               if is_direct else NETWORK_SOURCES + REMINDER_SOURCES)
+    native_assets = DIRECT_NATIVE if is_direct else NATIVE_SOURCES
+    host = vps_host() if is_vps else ""
     endpoints = t04_endpoints() if is_t04 else ("", "")
     sdk = Path(os.environ["ANDROID_HOME"])
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
@@ -95,13 +149,13 @@ def build(variant):
     java, javac, keytool = (jdk / (name + suffix) for name in ("java", "javac", "keytool"))
     aapt, zipalign = (tools / (name + suffix) for name in ("aapt2", "zipalign"))
     d8, signer = tools / "lib/d8.jar", tools / "lib/apksigner.jar"
-    required = (java, javac, keytool, aapt, zipalign, platform, d8, signer, *NETWORK_SOURCES)
+    required = (java, javac, keytool, aapt, zipalign, platform, d8, signer, *sources)
     if any(not item.is_file() for item in required):
         raise SystemExit("Android network build toolchain is incomplete")
 
-    state = ROOT / ("build/t04-app" if is_t04 else "build/usb-fixture" if is_usb else "build/network-app")
-    output = ROOT / ("dist/kege-t04-test.apk" if is_t04 else "dist/kege-usb-fixture.apk" if is_usb else "dist/kege-network.apk")
-    app_root = T04_APP if is_t04 else USB_APP if is_usb else MOCK_APP
+    state = ROOT / ("build/direct-app" if is_direct else "build/vps-app" if is_vps else "build/t04-app" if is_t04 else "build/usb-fixture" if is_usb else "build/network-app")
+    output = ROOT / ("dist/kege-direct.apk" if is_direct else "dist/kege-vps.apk" if is_vps else "dist/kege-t04-test.apk" if is_t04 else "dist/kege-usb-fixture.apk" if is_usb else "dist/kege-network.apk")
+    app_root = DIRECT_APP if is_direct else VPS_APP if is_vps else T04_APP if is_t04 else USB_APP if is_usb else MOCK_APP
     build_root = (ROOT / "build").resolve()
     if state.exists() or state.is_symlink():
         if state.resolve().parent != build_root or state.is_symlink():
@@ -110,14 +164,14 @@ def build(variant):
     state.mkdir(parents=True)
 
     ca_cert = server_cert = server_key = None
-    if not is_t04:
+    if not system_ca_only:
         cert_dir = state / "certs"
         cert_dir.mkdir()
         ca_cert, server_cert, server_key = create_certificates(
             cert_dir, os.environ.get("OPENSSL", "openssl"), host="127.0.0.1" if is_usb else "10.0.2.2")
 
-    key = ROOT / ("build/t04-debug.jks" if is_t04 else "build/usb-fixture-debug.jks" if is_usb else "build/network-debug.jks")
-    alias = "keget04" if is_t04 else "kegeusbfixture" if is_usb else "kegenetwork"
+    key = ROOT / ("build/direct-debug.jks" if is_direct else "build/vps-debug.jks" if is_vps else "build/t04-debug.jks" if is_t04 else "build/usb-fixture-debug.jks" if is_usb else "build/network-debug.jks")
+    alias = "kegedirect" if is_direct else "kegevps" if is_vps else "keget04" if is_t04 else "kegeusbfixture" if is_usb else "kegenetwork"
     if not key.exists():
         run(keytool, "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass", "android",
             "-alias", alias, "-dname", "CN=Kege {} Fixture".format(alias), "-keyalg", "RSA",
@@ -129,27 +183,31 @@ def build(variant):
             "assets", "gen", "classes", "dex", "res"))
         for directory in (assets, generated, classes, dex, resources):
             directory.mkdir()
-        write_text(assets / "index.html", network_index(is_t04, is_usb))
-        asset_names = ["index.html", "style.css", "favicon.svg"] if is_t04 else PREVIEW_ASSETS
+        if is_direct:
+            write_text(assets / "index.html", (ROOT / "web/native/direct_login.html").read_text(encoding="utf-8-sig"))
+            shutil.copyfile(ROOT / "web/native/direct.css", assets / "direct.css")
+        else:
+            write_text(assets / "index.html", network_index(is_t04, is_usb, is_vps))
+        asset_names = ["index.html", "style.css", "direct.css", "data/exams.js", "data/grades.js", "data/timetable.js"] if is_direct else ["index.html", "style.css", "favicon.svg"] if is_t04 else PREVIEW_ASSETS
         for name in asset_names:
-            if name != "index.html":
+            if name not in ("index.html", "direct.css"):
                 destination = assets / name
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / "web" / name, destination)
-        for name in NATIVE_SOURCES:
+        for name in native_assets:
             destination = assets / "native" / name
             destination.parent.mkdir(exist_ok=True)
             shutil.copyfile(ROOT / "web/native" / name, destination)
 
-        shutil.copytree((MOCK_APP if is_usb else app_root) / "res", resources, dirs_exist_ok=True)
+        shutil.copytree((MOCK_APP if is_usb or is_vps else app_root) / "res", resources, dirs_exist_ok=True)
         if is_usb:
             shutil.copyfile(USB_APP / "network_security_config.xml.template",
                             resources / "xml/network_security_config.xml")
-        if is_t04:
+        if system_ca_only and not is_direct:
             template = app_root / "network_security_config.xml.template"
             policy = template.read_text(encoding="utf-8")
             write_text(resources / "xml/network_security_config.xml", policy)
-        else:
+        elif not system_ca_only:
             (resources / "raw").mkdir(exist_ok=True)
             shutil.copyfile(ca_cert, resources / "raw/network_ca.pem")
 
@@ -161,13 +219,18 @@ def build(variant):
             "    public static final String EAMS_BASE = " + json_string(endpoints[1]) + ";\n" +
             "    private T04Config() {}\n}\n")
 
+        vps_config = config_source.with_name("VpsConfig.java")
+        write_text(vps_config, "package com.kege.snut;\nfinal class VpsConfig {\n" +
+            "    static final String HOST = " + json_string(host) + ";\n" +
+            "    private VpsConfig() {}\n}\n")
+
         compiled_res = work / "resources.zip"
         raw, aligned, signed = (work / name for name in ("raw.apk", "aligned.apk", "signed.apk"))
         run(aapt, "compile", "--dir", resources, "-o", compiled_res)
         run(aapt, "link", "--manifest", app_root / "AndroidManifest.xml", "-I", platform,
             "--java", generated, "-A", assets, "-o", raw, compiled_res)
         run(javac, "--release", "8", "-encoding", "UTF-8", "-classpath", platform,
-            "-d", classes, *(NETWORK_SOURCES + REMINDER_SOURCES + [config_source]))
+            "-d", classes, *(sources if is_direct else sources + [config_source, vps_config]))
         run(java, "-cp", d8, "com.android.tools.r8.D8", "--lib", platform, "--min-api", "29",
             "--output", dex, *sorted(classes.rglob("*.class")))
         with zipfile.ZipFile(raw, "a", compression=zipfile.ZIP_DEFLATED) as bundle:
@@ -179,9 +242,9 @@ def build(variant):
         run(java, "-jar", signer, "verify", "--verbose", signed)
 
         permissions = subprocess.check_output([str(aapt), "dump", "permissions", str(signed)], encoding="utf-8")
-        package = "com.kege.snut.t04test" if is_t04 else "com.kege.snut.usbfixture" if is_usb else "com.kege.snut.network"
+        package = "com.kege.snut.direct" if is_direct else "com.kege.snut.vps" if is_vps else "com.kege.snut.t04test" if is_t04 else "com.kege.snut.usbfixture" if is_usb else "com.kege.snut.network"
         expected_permissions = ["package: " + package, "uses-permission: name='android.permission.INTERNET'"]
-        if not is_t04 and not is_usb:
+        if not system_ca_only and not is_usb:
             expected_permissions += ["uses-permission: name='android.permission." + name + "'"
                                      for name in REMINDER_PERMISSIONS]
         if sorted(permissions.splitlines()) != sorted(expected_permissions):
@@ -189,29 +252,29 @@ def build(variant):
         with zipfile.ZipFile(signed) as bundle:
             entries = set(bundle.namelist())
             expected_assets = {"assets/" + name for name in asset_names}
-            expected_assets |= {"assets/native/" + name for name in NATIVE_SOURCES}
+            expected_assets |= {"assets/native/" + name for name in native_assets}
             if {name for name in entries if name.startswith("assets/")} != expected_assets:
                 raise RuntimeError("network APK asset boundary mismatch")
-            if is_t04 and any(name.startswith("res/raw/") for name in entries):
-                raise RuntimeError("T-04 APK must not contain a test CA")
-            if not is_t04 and any(host in bundle.read("classes.dex")
+            if system_ca_only and any(name.startswith("res/raw/") for name in entries):
+                raise RuntimeError("System-CA-only APK must not contain a test CA")
+            if not is_t04 and not is_direct and any(host in bundle.read("classes.dex")
                                   for host in (b"authserver.snut.edu.cn", b"jwgl.snut.edu.cn")):
                 raise RuntimeError("mock APK must not contain school endpoints")
         output.parent.mkdir(exist_ok=True)
         shutil.copyfile(signed, output)
 
     print("PASS isolated {} APK build: signed, assets and permission boundary verified".format(
-        "T-04 manual validation" if is_t04 else "USB fixture" if is_usb else "network mock"))
-    if not is_t04:
+        "school direct timetable, exams and grades" if is_direct else "VPS snapshot" if is_vps else "T-04 manual validation" if is_t04 else "USB fixture" if is_usb else "network mock"))
+    if not system_ca_only:
         print("TLS fixture certificate:", server_cert)
         print("TLS fixture private key:", server_key)
         print("Temporary CA pinned only in network APK:", ca_cert)
     else:
-        print("Manual test package only; this build command made no network requests.")
+        print(("Manual test package only; this" if is_t04 else "This") + " build command made no network requests.")
     print(output)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=("mock", "t04", "usb"), default="mock")
+    parser.add_argument("--variant", choices=("mock", "t04", "usb", "vps", "direct"), default="mock")
     build(parser.parse_args().variant)

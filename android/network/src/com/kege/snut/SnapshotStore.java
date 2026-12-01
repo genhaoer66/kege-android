@@ -20,7 +20,11 @@ public final class SnapshotStore {
     private final File directory;
 
     public SnapshotStore(Context context) {
-        directory = new File(context.getApplicationContext().getFilesDir(), "timetables");
+        this(context, "timetables");
+    }
+
+    SnapshotStore(Context context, String directoryName) {
+        directory = new File(context.getApplicationContext().getFilesDir(), directoryName);
     }
 
     private File fileFor(String semesterId) throws Exception {

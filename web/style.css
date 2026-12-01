@@ -308,7 +308,7 @@ button:disabled {cursor:default;opacity:.38} button:active {background:var(--sur
 @media print {#exam-retry,.exam-edit,.exam-supplement {display:none!important}}
 
 /* Grade records use one ledger with aligned metrics and no inferred badges. */
-.exam-filters.grade-filters {grid-template-columns:minmax(0,320px)}
+.exam-filters.grade-filters,.exam-filters-current {grid-template-columns:minmax(0,320px)}
 #grade-retry {margin-top:12px;color:var(--accent)}
 .grade-row {border-bottom:1px solid var(--border);padding:16px 0}
 .grade-row h3 {font-size:var(--fs-h3);line-height:1.45}
