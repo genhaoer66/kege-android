@@ -15,7 +15,7 @@
 3. 使用共用虚构 fixture 覆盖 Python/Node 行为；明示未实现查询为 `UNSUPPORTED`，不以空数组假装成功。
 4. 运行 `python scripts/check_offline.py`、`python scripts/check_source_untouched.py`、`python scripts/check_privacy.py`；原生变更另跑 `python scripts/check_native_bridge.py`。
 5. 网络恢复测试必须先构建 `--variant mock`，只在 Android Emulator 运行 `python scripts/check_android_network_restore.py emulator-5558`。不得将测试 APK 安装到真实账号使用场景。
-6. 每个阶段把命令、实际结果、失败/限制和待验收项追加至 `docs/PROGRESS.md`；区分本地 mock、用户报告、实体机证据与正式发布。
+6. 每个阶段把命令、实际结果、失败/限制和待验收项追加至 `docs/PROGRESS.md` 末尾的「变更记录」（2026-12-01 前的完整历史在 `docs/archive/`）；区分本地 mock、用户报告、实体机证据与正式发布。
 
 ## 变更检查
 
