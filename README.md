@@ -1,104 +1,144 @@
-# 课格 Android
+# 课格 · Android
 
-## 当前状态
+在自己的手机上查看陕西理工大学教务系统里的**课表、考试安排和成绩**。
 
-本仓库是独立原型，**尚不是可供日常使用或正式分发的课表 App**。当前有四种互相隔离的构建：
+每位同学在自己的手机上输入本人的学号、密码和图形验证码，应用直接登录学校教务并**只读**取数据，存在手机本机，账号密码不经过任何第三方服务器。
 
-| 产物 | 用途 | 网络/账号边界 |
-|---|---|---|
-| `dist/kege-preview.apk` | 虚构课表与考试安排离线预览 | 无 `INTERNET` 权限；不含登录入口，不连接网络 |
-| `dist/kege-reminder-demo.apk` | T-50 课前提醒真机测试 | 无 `INTERNET` 权限；仅使用固定虚构课表，不含登录入口 |
-| `dist/kege-network.apk` | 登录、会话恢复和清除流程的本机 mock 自动化 | 仅用于 Android 模拟器；只连 `10.0.2.2` 上的本机 fixture；禁止输入真实账号 |
-| `dist/kege-usb-fixture.apk` | USB 实体机同步测试 | [联调步骤](docs/USB-FIXTURE.md)；独立包、仅连接本机 TLS 测试服务、不接收真实账号 |
-| `dist/kege-t04-test.apk` | T-04 手动认证/教务会话探针 | 真实联调暂停，不使用旧 HTTP 版；不读课表、不保存账号/密码，不是日常使用包 |
+> **状态：研究原型，不是正式发行版。** 目前只在一台 Android 14 实体机上验证过，使用调试签名，没有经过独立的安全审计。请先阅读下面的[使用前须知](#使用前须知)。
 
-T-04 曾由用户本人报告通过，不等于真实课表读取验收。T-44 日历导出已由用户完成实体机导入；T-50 已验证实体机设置入口和样例课前通知，不做开机自动排程。T-60 考试安排离线预览已在实体机验证：在底部导航点「考试」，可切换样例学期与期末／重修批次。真实课表、考试同步、成绩接入、正式签名和发布验收仍未完成。
+## 功能
 
-## 构建与测试
+| 功能 | 说明 |
+|---|---|
+| 课表 | 今日、整周视图，按教学周显示；断网后显示本机缓存和上次更新时间 |
+| 考试安排 | 当前学期，并可选择往期学期；不同批次（如期末、重修）可切换 |
+| 成绩 | 当前学期与往期学期；每条记录显示学年学期标签 |
+| 往期学期 | 按需手动选择并同步，每个学期独立缓存，可离线查看 |
+| 评教提醒 | 学校要求先评教才显示成绩时，会明确提示，并自动改显示最近一个有成绩的学期 |
+| 日历导出、课前提醒 | 在离线预览版中提供，尚未并入直连版 |
 
-### 从干净检出构建离线预览
+所有数据都由你主动点「同步」时才会访问学校，不会在后台自动联网。
 
-取得私有仓库的访问权限后，从检出目录根部打开 PowerShell。准备 Python 3、JDK 17、Android SDK Platform 34 和 Build Tools 34.0.0。下面的目录是示例，请使用本机的 JDK/SDK 实际路径。仅构建离线预览不需要 Node.js、学校账号、已有 APK 或开发者的签名密钥。
+## 使用前须知
+
+**请先了解这三点，再决定是否使用：**
+
+1. **教务读取段是明文 HTTP。** 学校认证中心使用 HTTPS，学号密码只提交给它；但登录后读取课表、考试、成绩的教务服务器 `jwgl.snut.edu.cn` 只提供 HTTP。这一段的登录票据、会话 Cookie 和你的教学数据，在同一网络上的人**可能看到或篡改**。这和你用浏览器访问教务是同一类风险。建议只在校园网或自己的移动流量下使用，**不要连公共 Wi-Fi**。应用把这个明文例外限制在 `jwgl.snut.edu.cn` 这一个域名，其余一律禁止。
+2. **成绩等数据以未加密形式保存在手机应用私有目录。** 仅应用自己可读，已禁止系统备份；但在已 root 或他人可操作的设备上可能被读到。账号密码默认不保存，只有你勾选「在本机加密记住账号密码」才会用 Android Keystore 加密保存。「退出登录并清除」会删除全部缓存和凭据。
+3. **这不是学校官方应用。** 学校页面改版、限流或调整规则都可能让它失效；请勿反复重试。应用对每个请求至少间隔 3 秒，遇到“请不要过快点击”会立即停止。
+
+只读承诺：应用不会提交评教、选课、报名、修改资料或任何写操作。唯一的 POST 请求是登录表单、学期列表与项目值查询、课表数据请求，以及切换学期的只读查询，原生层逐一校验路径与表单字段。
+
+## 隐私
+
+- 不接入分析、广告或崩溃上报，不使用 CDN；界面资源随 APK 打包。
+- 仅声明 `INTERNET` 权限；界面设置了防截屏（`FLAG_SECURE`）。
+- 诊断信息只含阶段、状态码和固定标签，**不含**学号、密码、验证码、票据、Cookie、页面正文或成绩。
+- 详见 [PRIVACY.md](PRIVACY.md) 与 [SECURITY.md](SECURITY.md)。
+
+## 安装
+
+目前没有公开的发行包，需要自行构建。安装调试 APK 时，Android 可能要求为文件来源开启“允许安装未知应用”，安装后可关闭；部分厂商系统（如 vivo）还会弹出一次安全拦截提示。
+
+**系统要求：** Android 10（API 29）及以上，目标 API 34。
+
+### 构建 direct 版（学号密码直连）
+
+需要 Python 3、JDK 17、Android SDK Platform 34 和 Build Tools 34.0.0。direct 只信任系统 CA，不需要 `openssl` 或自签证书（`openssl` 仅用于 mock、usb 测试变体）。下面的路径只是示例，请换成你本机的实际路径。
 
 ```powershell
-$env:JAVA_HOME = 'D:\AndroidDev\jdk-17'
+$env:JAVA_HOME    = 'D:\AndroidDev\jdk-17'
 $env:ANDROID_HOME = 'D:\AndroidDev\sdk'
+python scripts/build_network_apk.py --variant direct
+adb -d install -r dist/kege-direct.apk
+```
+
+成功时会打印 `PASS isolated school direct ... APK build`，产物为 `dist/kege-direct.apk`（包名 `com.kege.snut.direct`）。构建命令本身不联网。
+
+### 其他构建变体
+
+不同变体互相隔离，包名与网络权限都不同，互不覆盖。
+
+| 变体 | 产物 | 用途 | 网络 |
+|---|---|---|---|
+| 离线预览 | `kege-preview.apk` | 只显示虚构课表、考试、成绩样例 | 无 `INTERNET` 权限 |
+| 提醒演示 | `kege-reminder-demo.apk` | 课前提醒的真机测试 | 无 `INTERNET` 权限 |
+| **direct** | `kege-direct.apk` | **学号密码直连教务，读取课表、考试、成绩** | 认证 HTTPS；教务仅 `jwgl.snut.edu.cn` HTTP |
+| vps | `kege-vps.apk` | 经自己的服务器读取单人课表快照，仅服务器所有者本人使用 | 仅自己的 HTTPS 域名 |
+| usb-fixture | `kege-usb-fixture.apk` | USB 实体机联调，见 [USB-FIXTURE.md](docs/USB-FIXTURE.md) | 仅本机 TLS 测试服务 |
+| network (mock) | `kege-network.apk` | 登录与会话恢复的模拟器自动化，禁止实体机使用 | 仅 `10.0.2.2` |
+
+构建 vps 变体需要把服务器域名放进本机私有配置（环境变量 `KEGE_VPS_HOST`，或 `~/.kege-secrets/vps.env` 里的 `VPS_HOST=`），**不要写进仓库**。服务器端的考试抓取脚本见 [vps/README.md](vps/README.md)。
+
+构建离线预览：
+
+```powershell
 python scripts/build_apk.py --clean
 ```
 
-成功时应出现 `PASS offline APK boundary`，产物为 `dist/kege-preview.apk`。首次构建会创建仅供本机测试的调试密钥；`--clean` 不会删除它。不同检出目录可能生成不同调试密钥，不要用另一份调试包覆盖已安装且签名不同的包。需要独立的提醒测试包时，再运行 `python scripts/build_apk.py --reminder-demo`。
+## 使用
 
-### 回归检查
+1. 打开应用，展开同步区。学校开启验证码时，**还没输入任何内容就会先显示验证码图**，学号、密码、验证码在同一屏。
+2. 填完三项，点一次「登录」。登录后会先读课表。
+3. 进入「考试安排」或「成绩查询」，点「同步」。选择框默认是“学校默认学期”；点「获取往期学期」可选择更早的学期单独同步。
+4. 以后打开应用直接显示本机缓存和“更新于某时间”，不需要再登录。需要最新数据时再点同步。
+5. 换账号前，先点「退出登录并清除」。
 
-完整离线测试另外需要 Node.js 和 `bridge/requirements.txt` 中的 Python 依赖；仅构建 APK 不必安装这些依赖。
+登录表单超过 120 秒会自动换一张验证码；验证码最多尝试 3 次；密码错误不会自动重试，以免触发账号锁定。
+
+**同步为什么比较慢：** 每个请求之间强制间隔至少 3 秒，一次登录加读课表要十来个请求，往期学期还要多几个，所以会等上一会儿。从目前测到的耗时看，学校服务器本身响应很快，这个等待主要来自这条限速，目的是避免被学校限流。
+
+## 开发与测试
 
 ```powershell
+# 完整离线回归：Python、Node、Golden 对照、作息检查
 python scripts/check_offline.py
+
+# 当前树隐私扫描（不回显匹配值）
 python scripts/check_privacy.py
+
+# 本地 Git 历史扫描（候选项需人工复核）
+python scripts/check_git_privacy.py
 ```
 
-维护者可用 `python scripts/check_source_untouched.py` 复核已经配置的源/参考项目路径与基线；独立检出不需要准备这两个项目。可选的 `python scripts/check_git_privacy.py` 另查本地 Git 历史，发现候选或覆盖不完整时会返回非零。
+完整回归需要 Node.js 和 `bridge/requirements.txt` 中的 Python 依赖。测试全部使用虚构数据，不访问学校。其中两个 Windows DPAPI 用例依赖当前 Windows 用户的凭据加密，在受限沙箱里可能报错。
 
-网络联调 APK 仅为 mock：
+桌面只读探针 `scripts/real_probe.py` 可在电脑上验证登录与课表读取，仅由用户本人在自己的终端运行，步骤见 [docs/T47-真实课表复测.md](docs/T47-真实课表复测.md)。
 
-```powershell
-$env:JAVA_HOME = 'D:\AndroidDev\jdk-17'
-$env:ANDROID_HOME = 'D:\AndroidDev\sdk'
-$env:OPENSSL = 'C:\Program Files\Git\usr\bin\openssl.exe'
-python scripts/build_network_apk.py --variant mock
-python scripts/check_android_network_restore.py emulator-5558
-```
+### 目录
 
-不要在实体机运行 mock 自动化。测试脚本会拒绝非模拟器设备，使用虚构账号/验证码与回环服务，并在结束时清除模拟器应用数据。它不证明真实学校接口可用。
+| 路径 | 内容 |
+|---|---|
+| `web/` | 界面与前端逻辑；`web/native/` 是直连会话、解析器与存储适配 |
+| `android/` | 各变体的清单与 Java 原生层；`android/direct_app/` 是直连版 |
+| `core_py/` | Python 参考解析器（课表、考试、成绩），与 JS 解析器逐字段对照 |
+| `contract/` | 接口契约、虚构样例与 Golden 数据 |
+| `scripts/` | 构建、检查与探针脚本 |
+| `tests/` | Python 与 Node 测试，全部为虚构数据 |
+| `vps/` | 自有服务器端的考试抓取与只读接口（可选） |
+| `bridge/` | 局域网本地桥（实验性，仅限可信 Wi-Fi） |
+| `docs/` | 架构、进度、学校接口观察、发布前复核 |
 
-## 安装与使用
+### 设计要点
 
-- 预览 APK 只显示内置的虚构课程，不需要登录。构建后可用 `adb -d install -r dist/kege-preview.apk` 安装到 Android 10+ 设备；它没有网络权限，看到“虚构课表/离线样例”是预期行为。
-- 提醒测试 APK 独立安装为“课格 · 提醒测试”。打开“设置 → 课前提醒”，默认关闭、提前 15 分钟（可设 1–120 分钟）。需要通知和精确闹钟权限时由本人授权，启用后点保存，以设置页显示的下一次提醒时间为准。提醒演示固定使用打包的样例日期及南校区作息，不使用 Web 预览中临时改动的校区或日期。手机重启后请打开一次应用以重新安排提醒。普通预览不提供提醒。
-- 网络 mock APK 只安装到模拟器，并应通过下方自动化脚本启动本机服务；禁止输入真实账号。
-- T-04 是一次性手动探针，不是日常 App。用户本人若需复测，先阅读 [T-04 操作说明](docs/T04-真机联调操作.md)；本仓库不会代填或代提交账号。 要验证认证后的课表读取，请由用户本人按 [T-47 真实课表复测](docs/T47-真实课表复测.md) 操作，两项验收分开。
-- 安装调试 APK 时，Android 可能要求为当前文件来源开启“允许安装未知应用”；安装后可关闭该授权。APK 使用本机调试签名，不代表正式发行签名。
+- **原生层只传字节**：原生桥负责发请求和管 Cookie，不解析 HTML；解析在 JS 里，并由 Python 参考实现对照。
+- **主机与路径写死在原生层**：JS 不能指定主机、请求头或任意 URL；每个请求都经精确路径与表单字段校验，不自动跟随重定向。
+- **失败不覆盖缓存**：登录失效、限流、页面结构未知时只提示，不会把异常页面当作“零条成绩”。
+- **不猜学校的值**：学期编号、批次编号都取自学校页面本身，不根据学年推算。
 
-## 常见问题
+更多见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[contract/API.md](contract/API.md) 和 [docs/PROGRESS.md](docs/PROGRESS.md)。
 
-- **提示找不到 JDK/SDK**：先按“构建”设置 `JAVA_HOME` 与 `ANDROID_HOME`，并确认已安装 Platform 34 和 Build Tools 34.0.0。
-- **预览里课程是样例**：这是离线演示设计，不是当前学期数据；不要据此推断校历或课程安排。
-- **ADB 显示 unauthorized/offline**：解锁设备并在设备端确认调试授权；网络恢复检查只接受 `emulator-<编号>`，不要把实体机 serial 传给它。
-- **模拟器网络 mock 超时**：确认 Android Emulator 已启动，且 mock 服务端口由测试脚本绑定宿主机回环；不要改成真实学校地址或使用真实账号。
-- **T-04 显示认证失败或限流**：只记录不含账号、密码、验证码的错误现象；不要反复重试。此探针不等于课表读取成功。
+## 已知限制
 
-## 架构与安全
+- 仅在一台 Android 14 设备上验证；往期考试尚未在真机验证。
+- 使用调试签名，没有正式签名包和分发渠道。
+- 没有独立的安全审计，没有覆盖学校页面改版、会话长时间过期等情形的长期验证。
+- 默认显示的学期取决于学校页面的当前选择，未必等于当前学期。
+- 课前提醒、日历导出、桌面小组件尚未并入直连版。
 
-- 架构：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 安全说明：[SECURITY.md](SECURITY.md) · [发布前复核](docs/RELEASE-AUDIT.md)
-- 隐私与流量说明：[PRIVACY.md](PRIVACY.md)
-- 接口契约：[contract/API.md](contract/API.md)
-- 测试报告：[docs/TEST-REPORT.md](docs/TEST-REPORT.md)
-- 进度与未完成验收：[docs/PROGRESS.md](docs/PROGRESS.md)
-- 权威范围/验收计划：[docs/plan/04-Android移植计划书.md](docs/plan/04-Android移植计划书.md)
-- 贡献规则：[CONTRIBUTING.md](CONTRIBUTING.md)
-- 版本状态：[RELEASE-NOTES.md](RELEASE-NOTES.md)
-- 私有 GitHub 的构建、签名与分发：[docs/GITHUB-RELEASE.md](docs/GITHUB-RELEASE.md)
+## 贡献与许可
 
-## 不可越过的边界
-
-- `D:\My class` 与参考项目只读；真实账号、验证码、Cookie 和学校页面不得进入仓库。
-- 用户已授权 agent 在本人已登录的浏览器中进行项目范围内的真实教务只读调试；不代登录，不处理凭据/验证码，不做写操作。真实探针和真机认证仍由用户本人执行，自动测试不连接学校。详见[贡献规则](CONTRIBUTING.md)。
-- 正式签名密钥由用户自己生成并保管。测试 APK 的签名和测试证书不能用于生产。
-- 当前 EAMS 流程涉及 HTTP；安全限制与风险见 [SECURITY.md](SECURITY.md)。不得把现有网络原型视作已完成安全评审的发布软件。
-### T-80 本地桥（G1）使用说明
-
-本地桥提供同一份 Web 课表界面，服务与数据仅在运行它的电脑及可信局域网内。它不会默认连接学校；只有显式设置下列环境变量、启动服务并由用户在页面提交登录后，才按只读流程访问认证/课表：
-
-```powershell
-$env:KEGE_BRIDGE_AUTH_BASE = '<计划书确认的认证 base URL>'
-$env:KEGE_BRIDGE_EAMS_BASE = '<计划书确认的教务 base URL>'
-python -m pip install -r bridge/requirements.txt
-python -m bridge.main
-```
-
-终端打印的地址和二维码含一次性随机口令：仅在可信的同一 Wi-Fi/局域网扫码，不截图、不转发；停止进程后口令立即失效。二维码使用 URL fragment，服务端不会收到地址片段。不要在公共 Wi-Fi 或不可信网络使用：桥是本机 HTTP，口令与登录表单没有 TLS 保护，能监控该局域网流量的人可能截获它们。Android/浏览器需允许访问电脑的局域网地址；如防火墙阻止，应由用户手动确认规则，不要把服务暴露到公网。
-
-未授权的 API 请求一律拒绝。Windows 可在登录时勾选“记住账号密码”，凭据用当前 Windows 用户 DPAPI 加密，Cookie 只保存在进程内；其他系统不保存凭据，关闭服务后需重新登录。设置和课程快照保存在本机用户数据目录；退出登录会清除凭据、Cookie、快照与设置。日志不记录客户端 IP、请求参数、账号、口令、验证码、Cookie 或学校页面。
-
-本地桥仍未经过真实设备验收；T-80 当前只做代码与 mock/API 验证。通过本地桥的真实教务请求应由用户在确认边界后自行操作，不属于 Codex 自动化测试。
+- 贡献规则：[CONTRIBUTING.md](CONTRIBUTING.md)。真实账号、验证码、Cookie、学校页面和个人成绩**不得进入仓库**，测试一律使用虚构数据。
+- 报告漏洞时不要附带账号、密码、Cookie、验证码、完整日志或含个人信息的截图。
+- 发行状态：[RELEASE-NOTES.md](RELEASE-NOTES.md)。私有仓库的构建、签名与分发：[docs/GITHUB-RELEASE.md](docs/GITHUB-RELEASE.md)。
+- 许可：[MIT](LICENSE)。第三方声明见 [NOTICE](NOTICE)。
