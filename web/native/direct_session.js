@@ -279,6 +279,18 @@ function createGradeApi(session, storage) {
         value.rows.some(row => row.semester !== gradeRowTerm(label)))) return null;
     return {updatedAt: value.updatedAt, rows: value.rows, ...(label ? {semesterLabel: label} : {})};
   }
+  function storeGradeResult(key, result) {
+    if (result?.code === gradeNotPublished || result?.code === gradeEvaluationRequired) {
+      unpublished.set(key, result.code);
+      return result.code;
+    }
+    const value = validate(result, key);
+    if (!value) gradeUnknown();
+    if (!storage.saveGrades(JSON.stringify(value), value.updatedAt, key)) {
+      error("GRADE_STORAGE", "已读取成绩，但未能写入本机缓存");
+    }
+    fresh.set(key, value);
+  }
   return {
     async refreshTerms() { remote = await session.gradeTerms(); },
     terms() {
@@ -295,20 +307,30 @@ function createGradeApi(session, storage) {
       fresh.delete(key);
       unpublished.delete(key);
       const result = await session.grades(key);
-      if (result?.code === gradeNotPublished || result?.code === gradeEvaluationRequired) {
-        unpublished.set(key, result.code);
-        return result.code;
-      }
-      const value = validate(result, key);
-      if (!value) gradeUnknown();
-      if (!storage.saveGrades(JSON.stringify(value), value.updatedAt, key)) {
-        error("GRADE_STORAGE", "已读取成绩，但未能写入本机缓存");
-      }
-      fresh.set(key, value);
+      return storeGradeResult(key, result);
     },
     // Sync the school's default term; when the school gates it (evaluation required / not published),
     // fall back to the newest earlier term. Nothing is overwritten unless a term really syncs.
     async syncWithFallback(key = defaultGradeKey) {
+      if (key === defaultGradeKey && typeof session.gradesWithFallback === "function") {
+        fresh.delete(key);
+        unpublished.delete(key);
+        const res = await session.gradesWithFallback();
+        if (res.older) remote = res.older;
+        if (res.reason) unpublished.set(key, res.reason);
+        if (res.fellBack) {
+          fresh.delete(res.shown);
+          unpublished.delete(res.shown);
+          storeGradeResult(res.shown, res.value);
+          return {outcome: undefined, shown: res.shown, fellBack: true, reason: res.reason, label: res.label};
+        }
+        if (res.value) {
+          storeGradeResult(key, res.value);
+          return {outcome: undefined, shown: key, fellBack: false, reason: null};
+        }
+        if (res.latestCode) unpublished.set(res.shown, res.latestCode);
+        return {outcome: res.outcome, shown: res.shown, fellBack: false, reason: res.reason};
+      }
       const outcome = await this.sync(key);
       const gated = outcome === gradeNotPublished || outcome === gradeEvaluationRequired;
       if (!gated || key !== defaultGradeKey) return {outcome, shown: key, fellBack: false, reason: gated ? outcome : null};
@@ -554,6 +576,8 @@ class DirectSession {
     this.month = month || (() => Number(new Intl.DateTimeFormat("en", {timeZone: "Asia/Shanghai", month: "numeric"}).format(new Date())));
     this.active = false;
     this.trace = [];
+    this.cachedProject = null;
+    this.cachedTerms = {exam: null, grade: null};
   }
 
   stop(retain = false) {
@@ -561,6 +585,10 @@ class DirectSession {
     this.prepared = null;
     this.legacy = false;
     this.credentials = null;
+    if (!retain) {
+      this.cachedProject = null;
+      this.cachedTerms = {exam: null, grade: null};
+    }
     if (this.active) (retain ? this.finishRound : this.endRound)();
     else if (!retain) this.endRound();
     this.active = false;
@@ -830,8 +858,11 @@ class DirectSession {
     return terms.filter(item => item.label < current.label);
   }
 
-  project(page) {
-    return page("项目值", "/dataQuery.action", "literal", "entityId=", projectUnknown).then(parseProjectValue);
+  async project(page) {
+    if (this.cachedProject) return this.cachedProject;
+    const value = parseProjectValue(await page("项目值", "/dataQuery.action", "literal", "entityId=", projectUnknown));
+    this.cachedProject = value;
+    return value;
   }
 
   checkSwitch(html, entry, term, exam) {
@@ -855,6 +886,7 @@ class DirectSession {
     const page = (stage, path, mode = null, body = null, unknown = examUnknown) =>
       this.readRetainedPage(stage, path, examExpired, unknown, mode, body);
     try {
+      if (key === null && this.cachedTerms.exam) return [...this.cachedTerms.exam];
       const html = await page("考试入口", examEntry, "entry");
       let term, options, semesterId;
       if (key === defaultGradeKey) {
@@ -863,8 +895,8 @@ class DirectSession {
         catch (_) { examUnknown(); }
       }
       else {
-        const older = await this.pastTerms(page, html, examEntry, true);
-        if (key === null) return older;
+        const older = this.cachedTerms.exam || (this.cachedTerms.exam = await this.pastTerms(page, html, examEntry, true));
+        if (key === null) return [...older];
         term = older.find(item => item.id === key);
         if (!term) gradeListUnknown("semester_list_missing");
         const selected = parseExamBatches(html, true).filter(item => item.selected);
@@ -896,7 +928,43 @@ class DirectSession {
 
   grades(key = defaultGradeKey) { return this.gradeRound(key); }
 
-  async gradeRound(key) {
+  gradesWithFallback() { return this.gradeRound(defaultGradeKey, {fallback: true}); }
+
+  async parseGradeResultPage(page, semester, term) {
+    const raw = await page("成绩结果", gradeResult + "?semesterId=" + semester + "&projectType=&_=" + Date.now());
+    let rows;
+    try { rows = parseGradeTable(raw); }
+    catch (reason) {
+      const meta = this.trace.at(-1).gradeResult;
+      if (reason instanceof GradeParseError && reason.shortCode === gradeNotPublished) {
+        this.trace.at(-1).kind = "grade_not_published";
+        meta.parserCode = "grade_not_published";
+        return {code: gradeNotPublished};
+      }
+      const shortCode = reason instanceof GradeParseError && gradeParseKinds.has(reason.shortCode)
+        ? reason.shortCode : "unknown";
+      meta.parserClass = shortCode === "unknown" ? "unknown" : "GradeParseError";
+      meta.parserCode = shortCode;
+      // Conservative: a tiny page with no table that names both 评教 and 请先 is the school's
+      // "evaluate teaching first" gate. Anything bigger or vaguer stays an unknown structure.
+      if (shortCode === "header_missing" && !meta.hasTable && meta.profile.visibleChars <= 120 &&
+          meta.profile.words.includes("评教") && meta.profile.words.includes("请先")) {
+        this.trace.at(-1).kind = "grade_evaluation_required";
+        meta.parserCode = "grade_evaluation_required";
+        return {code: gradeEvaluationRequired};
+      }
+      if (shortCode === "header_missing") Object.assign(meta, gradeShape(raw));
+      if (shortCode === "header_missing" && !meta.hasTable &&
+          /^(?:无记录|暂无数据|没有记录)?$/.test(raw.replace(/<[^<>]*>/g, "").trim())) {
+        gradeUnknown("grade_result_empty_without_evidence");
+      }
+      gradeUnknown(gradeParseKinds.get(shortCode));
+    }
+    if (term && rows.some(row => row.semester !== gradeRowTerm(term.label))) semesterMismatch();
+    return {updatedAt: new Date().toISOString(), rows, ...(term ? {semesterLabel: term.label} : {})};
+  }
+
+  async gradeRound(key, {fallback = false} = {}) {
     if (this.active) error("BUSY", "请先完成或取消本轮同步");
     this.trace = [];
     this.authResult = null;
@@ -907,50 +975,38 @@ class DirectSession {
     const page = (stage, path, mode = "result", body = null, unknown = gradeUnknown) =>
       this.readRetainedPage(stage, path, gradeExpired, unknown, mode, body);
     try {
+      if (key === null && this.cachedTerms.grade) return [...this.cachedTerms.grade];
       const html = await page("成绩入口", gradeEntry, "entry");
       let semester, term;
       const entryUrl = this.eams.href + gradeEntry;
       if (key === defaultGradeKey) semester = parseGradeSemester(html, entryUrl);
       else {
-        const older = await this.pastTerms(page, html, gradeEntry, false);
-        if (key === null) return older;
+        const older = this.cachedTerms.grade || (this.cachedTerms.grade = await this.pastTerms(page, html, gradeEntry, false));
+        if (key === null) return [...older];
         term = older.find(item => item.id === key);
         if (!term) gradeListUnknown("semester_list_missing");
         const project = await this.project(page);
         const switched = await page("切换学期", gradeEntry, "entry", form({"project.id": project, "semester.id": term.id}));
         semester = this.checkSwitch(switched, gradeEntry, term, false);
       }
-      const raw = await page("成绩结果", gradeResult + "?semesterId=" + semester + "&projectType=&_=" + Date.now());
-      let rows;
-      try { rows = parseGradeTable(raw); }
-      catch (reason) {
-        const meta = this.trace.at(-1).gradeResult;
-        if (reason instanceof GradeParseError && reason.shortCode === gradeNotPublished) {
-          this.trace.at(-1).kind = "grade_not_published";
-          meta.parserCode = "grade_not_published";
-          return {code: gradeNotPublished};
-        }
-        const shortCode = reason instanceof GradeParseError && gradeParseKinds.has(reason.shortCode)
-          ? reason.shortCode : "unknown";
-        meta.parserClass = shortCode === "unknown" ? "unknown" : "GradeParseError";
-        meta.parserCode = shortCode;
-        // Conservative: a tiny page with no table that names both 评教 and 请先 is the school's
-        // "evaluate teaching first" gate. Anything bigger or vaguer stays an unknown structure.
-        if (shortCode === "header_missing" && !meta.hasTable && meta.profile.visibleChars <= 120 &&
-            meta.profile.words.includes("评教") && meta.profile.words.includes("请先")) {
-          this.trace.at(-1).kind = "grade_evaluation_required";
-          meta.parserCode = "grade_evaluation_required";
-          return {code: gradeEvaluationRequired};
-        }
-        if (shortCode === "header_missing") Object.assign(meta, gradeShape(raw));
-        if (shortCode === "header_missing" && !meta.hasTable &&
-            /^(?:无记录|暂无数据|没有记录)?$/.test(raw.replace(/<[^<>]*>/g, "").trim())) {
-          gradeUnknown("grade_result_empty_without_evidence");
-        }
-        gradeUnknown(gradeParseKinds.get(shortCode));
+      const firstResult = await this.parseGradeResultPage(page, semester, term);
+      if (!fallback || key !== defaultGradeKey) return firstResult;
+      const gated = firstResult?.code === gradeNotPublished || firstResult?.code === gradeEvaluationRequired;
+      if (!gated) return {outcome: undefined, shown: key, fellBack: false, reason: null, value: firstResult};
+      const older = this.cachedTerms.grade || (this.cachedTerms.grade = await this.pastTerms(page, html, gradeEntry, false));
+      const latest = older[0];
+      if (!latest) return {outcome: firstResult.code, shown: key, fellBack: false, reason: firstResult.code, older: [...older]};
+      const project = await this.project(page);
+      const switched = await page("切换学期", gradeEntry, "entry", form({"project.id": project, "semester.id": latest.id}));
+      const latestSemester = this.checkSwitch(switched, gradeEntry, latest, false);
+      const nextResult = await this.parseGradeResultPage(page, latestSemester, latest);
+      const stillGated = nextResult?.code === gradeNotPublished || nextResult?.code === gradeEvaluationRequired;
+      if (stillGated) {
+        return {outcome: nextResult.code, shown: latest.id, fellBack: false, reason: firstResult.code,
+          latestCode: nextResult.code, older: [...older]};
       }
-      if (term && rows.some(row => row.semester !== gradeRowTerm(term.label))) semesterMismatch();
-      return {updatedAt: new Date().toISOString(), rows, ...(term ? {semesterLabel: term.label} : {})};
+      return {outcome: undefined, shown: latest.id, fellBack: true, reason: firstResult.code,
+        label: latest.label, value: nextResult, older: [...older]};
     } catch (reason) {
       const row = this.trace.at(-1);
       if (row && row.kind !== "grade_result_blocked" && row.kind !== "rate_limited") {

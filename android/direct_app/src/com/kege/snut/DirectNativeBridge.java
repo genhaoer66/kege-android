@@ -25,7 +25,7 @@ import java.util.concurrent.ExecutorService;
 /** The direct APK's only network bridge. No generic headers, proxy, or redirect following. */
 public final class DirectNativeBridge {
     private static final int MAX_REQUESTS = 16;
-    private static final long MIN_REQUEST_INTERVAL_MS = 3000;
+    private static final long MIN_REQUEST_INTERVAL_MS = 1500;
     private static final int BODY_LIMIT = 2 * 1024 * 1024;
     private final WebView web;
     private final String agent;

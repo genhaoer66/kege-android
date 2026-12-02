@@ -11,7 +11,7 @@ POLICY = {
     "network_probe/AndroidManifest.xml": ({"INTERNET"}, ".ProbeActivity"),
     "reminder_demo/AndroidManifest.xml": (NOTIFY, "com.kege.snut.ReminderDemoActivity"),
     "usb_fixture/AndroidManifest.xml": ({"INTERNET"}, "com.kege.snut.NetworkActivity"),
-    "direct_app/AndroidManifest.xml": ({"INTERNET"}, "com.kege.snut.DirectActivity"),
+    "direct_app/AndroidManifest.xml": ({"INTERNET", "REQUEST_INSTALL_PACKAGES"}, "com.kege.snut.DirectActivity"),
     "vps_app/AndroidManifest.xml": ({"INTERNET"}, "com.kege.snut.NetworkActivity"),
     "t04_app/AndroidManifest.xml": ({"INTERNET"}, "com.kege.snut.NetworkActivity"),
     "update_demo/AndroidManifest.xml": ({"REQUEST_INSTALL_PACKAGES"}, "com.kege.snut.UpdateDemoActivity"),
@@ -97,7 +97,11 @@ class ManifestPrivacyTest(unittest.TestCase):
         providers = manifest.findall("application/provider")
         self.assertEqual([provider.attrib for provider in providers], [{
             ANDROID + "name": "com.kege.snut.CalendarShareProvider",
-            ANDROID + "authorities": "com.kege.snut.direct.calendar",
+            ANDROID + "authorities": "com.kege.calendar",
+            ANDROID + "exported": "false", ANDROID + "grantUriPermissions": "true",
+        }, {
+            ANDROID + "name": "com.kege.snut.ApkProvider",
+            ANDROID + "authorities": "com.kege.apk-update",
             ANDROID + "exported": "false", ANDROID + "grantUriPermissions": "true",
         }])
         activity = (ROOT / "direct_app/src/com/kege/snut/DirectActivity.java").read_text(encoding="utf-8")

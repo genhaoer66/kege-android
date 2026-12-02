@@ -1,6 +1,7 @@
 package com.kege.snut;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.net.Uri;
 import android.view.WindowManager;
@@ -13,13 +14,16 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Collections;
 
-/** Only built-in assets are rendered. School responses never become WebView documents. */
+/** Only built-in assets or verified WebBundle overrides are rendered. School responses never become WebView documents. */
 public final class DirectActivity extends Activity {
     private static final String LOCAL = "https://kege.invalid";
     private WebView web;
     private DirectNativeBridge bridge;
+    private WebBundleManager bundles;
+    private DirectUpdater updater;
 
     @Override public void onCreate(Bundle instance) {
         super.onCreate(instance);
@@ -32,7 +36,10 @@ public final class DirectActivity extends Activity {
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
         bridge = new DirectNativeBridge(web);
+        bundles = new WebBundleManager(this);
+        updater = new DirectUpdater(this, web, bundles);
         web.addJavascriptInterface(bridge, "NativeBridge");
+        web.addJavascriptInterface(updater, "KegeDirectUpdate");
         web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
         web.addJavascriptInterface(new DirectStorage(this), "NativeStorage");
         web.setWebViewClient(new WebViewClient() {
@@ -45,8 +52,12 @@ public final class DirectActivity extends Activity {
                     String path = uri.getEncodedPath();
                     if (path != null && path.matches("/(index\\.html|app\\.js|(?:style|direct)\\.css|native/(crypto|parse_timetable|parse_html_table|parse_exams|parse_grades|api|session|direct_session|direct_app|direct_api|bridge)\\.js|data/(exams|grades|timetable|periods|calendar_export)\\.js)")) {
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : "application/javascript";
-                        try { return new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1))); }
-                        catch (IOException ignored) { }
+                        String relPath = path.substring(1);
+                        try {
+                            InputStream overridden = bundles != null ? bundles.openAsset(relPath) : null;
+                            InputStream stream = overridden != null ? overridden : getAssets().open(relPath);
+                            return new WebResourceResponse(mime, "UTF-8", stream);
+                        } catch (IOException ignored) { }
                     }
                 }
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
@@ -62,7 +73,13 @@ public final class DirectActivity extends Activity {
             handled -> { if (!"true".equals(handled)) finish(); });
     }
 
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == DirectUpdater.INSTALL_REQUEST_CODE && updater != null) updater.onInstallResult(result);
+    }
+
     @Override protected void onDestroy() {
+        if (updater != null) updater.close();
         bridge.close();
         setContentView(new android.view.View(this));
         web.destroy();

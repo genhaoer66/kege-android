@@ -723,11 +723,12 @@ test("restricted grade result is not published (not empty or a cache write)", as
 
 test("past grade round discovers sorted terms, switches only selected term, and isolates caches", async () => {
   const {session, requests, rounds} = gradeRound([defaultTermPage, fixtureCalendar,
-    defaultTermPage, fixtureCalendar, projectFixture, switchPage("101"), emptyGradeTable,
-    defaultTermPage, fixtureCalendar, projectFixture, switchPage("122"), emptyGradeTable]);
+    defaultTermPage, projectFixture, switchPage("101"), emptyGradeTable,
+    defaultTermPage, switchPage("122"), emptyGradeTable]);
   const storage = perTermGradeStorage();
   const api = createGradeApi(session, storage);
   await api.refreshTerms();
+  assert.match(session.diagnostic(), /学期列表 POST/);
   assert.deepEqual(api.terms(), [{id: "101", label: "2098-2099 第 1 学期"}, {id: "122", label: "2097-2098 第 2 学期"}]);
   await api.sync("101");
   const first = storage.saved.get("101");
@@ -740,15 +741,14 @@ test("past grade round discovers sorted terms, switches only selected term, and 
   assert.equal((await reopened.grades("101")).stale, true);
   assert.equal((await reopened.grades("122")).semesterLabel, "2097-2098 第 2 学期");
   assert.deepEqual(rounds, ["retain", "retain", "retain"]);
-  for (const [offset, id] of [[2, "101"], [7, "122"]]) {
-    assert.deepEqual(requests[offset], {method: "GET", url: gradeEntryUrl, body: ""});
-    assert.deepEqual(requests[offset + 1], {method: "POST", url: eamsBase + "/dataQuery.action",
-      body: "tagId=semesterBar99000000001Semester&dataType=semesterCalendar&value=102&empty=false"});
-    assert.deepEqual(requests[offset + 2], {method: "POST", url: eamsBase + "/dataQuery.action", body: "entityId="});
-    assert.deepEqual(requests[offset + 3], {method: "POST", url: gradeEntryUrl, body: `project.id=44123&semester.id=${id}`});
-    assert.match(requests[offset + 4].url, new RegExp(`person!search\\.action\\?semesterId=${id}&projectType=&_=[0-9]+$`));
-  }
-  assert.match(session.diagnostic(), /学期列表 POST/);
+  assert.equal(requests.length, 9);
+  assert.deepEqual(requests[2], {method: "GET", url: gradeEntryUrl, body: ""});
+  assert.deepEqual(requests[3], {method: "POST", url: eamsBase + "/dataQuery.action", body: "entityId="});
+  assert.deepEqual(requests[4], {method: "POST", url: gradeEntryUrl, body: "project.id=44123&semester.id=101"});
+  assert.match(requests[5].url, /person!search\.action\?semesterId=101&projectType=&_=[0-9]+$/);
+  assert.deepEqual(requests[6], {method: "GET", url: gradeEntryUrl, body: ""});
+  assert.deepEqual(requests[7], {method: "POST", url: gradeEntryUrl, body: "project.id=44123&semester.id=122"});
+  assert.match(requests[8].url, /person!search\.action\?semesterId=122&projectType=&_=[0-9]+$/);
   assert.match(session.diagnostic(), /切换学期 POST/);
   assert.doesNotMatch(session.diagnostic() + JSON.stringify(session.trace), /semesterId|semester.id|project.id|projectType|学分|课程|99000000001|44123|209[789]-|[?]/);
   api.reset();
@@ -816,9 +816,9 @@ test("calendar object and project fragment accept only the proven bounded litera
 test("past exam round uses the entry selection only for POST and new batches only for GET", async () => {
   const current = examEntryPage("102", entry.replace('value="102"', 'selected value="102"'));
   const switched = examEntryPage("101", batchSelect("77701", "77702"));
-  const ctx = examFlow([current, fixtureCalendar, current, fixtureCalendar, projectFixture,
+  const ctx = examFlow([current, fixtureCalendar, current, projectFixture,
     switched, examTable, emptyExams, current, examTable, emptyExams,
-    current, fixtureCalendar, projectFixture, examEntryPage("102", batchSelect("77703"))]);
+    current, examEntryPage("102", batchSelect("77703"))]);
   await loginThenExam(ctx);
   const saved = new Map();
   let pointer;
@@ -830,17 +830,17 @@ test("past exam round uses the entry selection only for POST and new batches onl
   };
   const api = createExamApi(ctx.session, storage);
   await api.refreshTerms();
+  assert.match(ctx.session.diagnostic(), /学期列表/);
   assert.deepEqual(api.terms().map(t => t.id), ["101", "122"]);
   await api.sync("101");
   const urls = ctx.requests.slice(11).map(r => [r.method, r.url.slice(eamsBase.length), r.body]);
-  assert.deepEqual(urls.slice(0, 4), [
+  assert.deepEqual(urls.slice(0, 3), [
     ["GET", "/stdExamTable.action", ""],
-    ["POST", "/dataQuery.action", "tagId=semesterBar88000000001Semester&dataType=semesterCalendar&value=102&empty=false"],
     ["POST", "/dataQuery.action", "entityId="],
     ["POST", "/stdExamTable.action", "semester.id=101&examBatch.id=102&project.id=44123"]]);
-  assert.deepEqual(urls.slice(4).map(([method, url, body]) => [method, url.replace(/&_=[0-9]+$/, "&_=ts"), body]),
+  assert.deepEqual(urls.slice(3).map(([method, url, body]) => [method, url.replace(/&_=[0-9]+$/, "&_=ts"), body]),
     ["77701", "77702"].map(id => ["GET", `/stdExamTable!examTable.action?examBatch.id=${id}&_=ts`, ""]));
-  assert.match(ctx.session.diagnostic(), /学期列表.*\n.*项目值.*\n.*往期切换（考试）/);
+  assert.match(ctx.session.diagnostic(), /项目值.*\n.*往期切换（考试）/);
   assert.doesNotMatch(ctx.session.diagnostic(), /77701|77702|44123|88000000001|学期=|[?]/);
   const prior = saved.get("101");
   await api.sync();
@@ -852,7 +852,7 @@ test("past exam round uses the entry selection only for POST and new batches onl
   assert.equal((await offline.exams("101")).body.stale, true);
   assert.equal((await offline.exams()).body.stale, true);
   await assert.rejects(api.sync("101"), {code: "SWITCH_MISMATCH"});
-  assert.equal(ctx.session.count, 4);
+  assert.equal(ctx.session.count, 2);
   assert.match(ctx.session.diagnostic(), /switch_mismatch/);
   assert.equal(saved.get("101"), prior);
   assert.equal(api.clear(), true);
@@ -1038,8 +1038,7 @@ const evaluationGate = `<div>FIXTURE 请先完成评教</div><input type="hidden
 
 test("a gated default term falls back to the newest earlier term and caches only that term", async () => {
   const {session, requests, rounds} = gradeRound([defaultTermPage, evaluationGate,
-    defaultTermPage, fixtureCalendar,
-    defaultTermPage, fixtureCalendar, projectFixture, switchPage("101"), emptyGradeTable]);
+    fixtureCalendar, projectFixture, switchPage("101"), emptyGradeTable]);
   const storage = perTermGradeStorage();
   const api = createGradeApi(session, storage);
   const result = await api.syncWithFallback();
@@ -1049,27 +1048,31 @@ test("a gated default term falls back to the newest earlier term and caches only
   assert.equal(result.label, "2098-2099 第 1 学期");
   assert.deepEqual([...storage.saved.keys()], ["101"]);       // default term never written
   assert.equal(api.unpublishedReason("current"), "GRADE_EVALUATION_REQUIRED");
-  assert.deepEqual(rounds, ["retain", "retain", "retain"]);   // session reused, never re-login
+  assert.deepEqual(rounds, ["retain"]);   // single round, never re-login or re-fetch entry
+  assert.equal(requests.length, 6);
   assert.equal(requests.filter((r) => r.method === "POST" && /auth/.test(r.url)).length, 0);
   assert.equal((await api.grades("101")).semesterLabel, "2098-2099 第 1 学期");
+  await api.refreshTerms();
+  assert.equal(requests.length, 6);
+  assert.deepEqual(api.terms(), [{id: "101", label: "2098-2099 第 1 学期"}, {id: "122", label: "2097-2098 第 2 学期"}]);
 });
 
 test("fallback shows the reminder when the newest earlier term is gated too, writing nothing", async () => {
-  const {session} = gradeRound([defaultTermPage, evaluationGate,
-    defaultTermPage, fixtureCalendar,
-    defaultTermPage, fixtureCalendar, projectFixture, switchPage("101"), evaluationGate]);
+  const {session, requests} = gradeRound([defaultTermPage, evaluationGate,
+    fixtureCalendar, projectFixture, switchPage("101"), evaluationGate]);
   const storage = perTermGradeStorage();
   const api = createGradeApi(session, storage);
   const result = await api.syncWithFallback();
   assert.equal(result.fellBack, false);
   assert.equal(result.reason, "GRADE_EVALUATION_REQUIRED");
   assert.equal(storage.writes, 0);
+  assert.equal(requests.length, 6);
   assert.deepEqual([...storage.saved.keys()], []);
 });
 
 test("a gated explicitly chosen past term never falls back to another term", async () => {
   const {session, requests} = gradeRound([defaultTermPage, fixtureCalendar,
-    defaultTermPage, fixtureCalendar, projectFixture, switchPage("101"), evaluationGate]);
+    defaultTermPage, projectFixture, switchPage("101"), evaluationGate]);
   const storage = perTermGradeStorage();
   const api = createGradeApi(session, storage);
   await api.refreshTerms();
@@ -1077,7 +1080,7 @@ test("a gated explicitly chosen past term never falls back to another term", asy
   const result = await api.syncWithFallback("101");
   assert.equal(result.fellBack, false);
   assert.equal(result.shown, "101");
-  assert.equal(requests.length - before, 5);   // exactly one past-term round, no extra list round
+  assert.equal(requests.length - before, 4);   // skipped redundant semesterCalendar round
   assert.equal(storage.writes, 0);
 });
 
@@ -1090,4 +1093,186 @@ test("a published default term syncs normally without any fallback", async () =>
   assert.equal(result.reason, null);
   assert.deepEqual(rounds, ["retain"]);
   assert.deepEqual([...storage.saved.keys()], ["current"]);
+});
+
+test("direct login prefetches captcha in background without blocking credentials until first submit", async () => {
+  const vm = require("node:vm");
+  const nodes = new Map();
+  const listeners = new Map();
+  const makeNode = (id) => ({
+    id, hidden: true, disabled: false, value: "", checked: false, textContent: "", focused: false,
+    attrs: new Map(), labels: [{}], classList: {}, dataset: {},
+    addEventListener(type, fn) { listeners.set(`${id}:${type}`, fn); },
+    replaceChildren() {}, append() {}, focus() { this.focused = true; }, reset() { this.value = ""; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    removeAttribute(k) { this.attrs.delete(k); if (k === "src") delete this.src; },
+    hasAttribute(k) { return k === "src" ? typeof this.src === "string" : this.attrs.has(k); },
+  });
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode(id));
+    return nodes.get(id);
+  };
+  let resolvePrefetch;
+  const prefetchReady = new Promise((resolve) => { resolvePrefetch = resolve; });
+  const calls = [];
+  const fakeSession = {
+    active: false, challenge: null, prepared: null, authResult: null, trace: [],
+    diagnostic: () => "",
+    stop() { this.active = false; this.challenge = null; this.prepared = null; },
+    async prefetch() {
+      calls.push("prefetch");
+      await prefetchReady;
+      this.active = true;
+      this.prepared = {fetchedAt: Date.now()};
+      this.challenge = {execution: "e1s1", hasCaptcha: true};
+      return {imageDataUrl: "data:image/png;base64,ZmFrZQ==", attempt: 1};
+    },
+    async start(username, password, code) {
+      calls.push(["start", username, password, code]);
+      this.challenge = null;
+      return {snapshot: {updatedAt: "2026-12-02T10:00:00Z", semesterId: "2026-1"}};
+    },
+  };
+  const hooks = {
+    KegeApi: {handle: () => ({status: 200})},
+    KegeAppReload: async () => {},
+    KegeSession: {SessionError: class extends Error {}},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/native/direct_app.js"), "utf8"), {
+    document: {getElementById: get}, window: hooks,
+    Option: function (label, value) { Object.assign(this, {label, value}); },
+    NativeBridge: {authBase: () => authBase, eamsBase: () => eamsBase, beginRound: () => true, endRound() {},
+      beginExamRound() {}, beginGradeRound() {}, finishRound() {}},
+    NativeStorage: Object.assign(gradeStorage(), {
+      clearCredentials: () => true, loadCredentials: () => "", listSemesters: () => "[]",
+      saveSnapshot: () => true, saveCredentials: () => true,
+    }),
+    KegeDirect: {
+      DirectSession: function () { return fakeSession; },
+      createGradeApi: () => ({terms: () => [], grades: async () => null, isUnpublished: () => false, reset() {}, syncWithFallback: async () => ({reason: null})}),
+      createExamApi: () => ({terms: () => [], exams: async () => null, clear: () => true, sync: async () => {}}),
+    },
+    KegeBridge: {createNativeRequest: () => async () => ({status: 200, body: ""})},
+    KegeExams: {createView: () => ({enter() {}, leave() {}})},
+    KegeGrades: {createView: () => ({enter() {}, leave() {}})},
+    KegeApi: hooks.KegeApi, KegeSession: hooks.KegeSession,
+  });
+
+  hooks.KegeNetworkLogin.show();
+  assert.deepEqual(calls, ["prefetch"]);
+  assert.equal(get("credentials").disabled, false);
+  assert.equal(get("submit").disabled, false);
+  assert.equal(get("challenge").hidden, true);
+
+  resolvePrefetch();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(get("challenge").hidden, true);
+  assert.equal(get("captcha-image").src, "data:image/png;base64,ZmFrZQ==");
+
+  get("username").value = "20240001";
+  get("password").value = "secret";
+  await listeners.get("direct-form:submit")({preventDefault() {}});
+  assert.deepEqual(calls, ["prefetch"]);
+  assert.equal(get("challenge").hidden, false);
+  assert.equal(get("challenge").disabled, false);
+  assert.equal(get("captcha").focused, true);
+
+  get("captcha").value = "ABCD";
+  await listeners.get("direct-form:submit")({preventDefault() {}});
+  assert.deepEqual(calls, ["prefetch", ["start", "20240001", "secret", "ABCD"]]);
+});
+
+test("direct login prioritizes current exams/grades, precaches uncached past grades, and prompts on expired refresh", async () => {
+  const vm = require("node:vm");
+  const {SessionError: DirectSessionError} = require("../web/native/session.js");
+  const nodes = new Map();
+  const listeners = new Map();
+  const clicked = [];
+  const makeNode = (id) => ({
+    id, hidden: true, disabled: false, value: id.endsWith("-picker") ? "current" : "", checked: false,
+    textContent: "", focused: false, inert: false,
+    attrs: new Map(), labels: [{}], classList: {}, dataset: {},
+    addEventListener(type, fn) { listeners.set(`${id}:${type}`, fn); },
+    replaceChildren(...items) { this.children = items; }, append() {}, focus() { this.focused = true; },
+    click() { clicked.push(id); }, reset() { this.value = ""; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    removeAttribute(k) { this.attrs.delete(k); if (k === "src") delete this.src; },
+    hasAttribute(k) { return k === "src" ? typeof this.src === "string" : this.attrs.has(k); },
+  });
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode(id));
+    return nodes.get(id);
+  };
+  const order = [];
+  let failRefreshWithExpired = false;
+  const cachedPast = new Set(["101"]);
+  const fakeSession = {
+    active: false, challenge: null, prepared: {fetchedAt: Date.now()}, authResult: null, trace: [],
+    diagnostic: () => "",
+    stop() { this.active = false; this.challenge = null; this.prepared = null; },
+    async prefetch() { return {}; },
+    async start() { return {snapshot: {updatedAt: "2026-12-02T10:00:00Z", semesterId: "2026-1"}}; },
+  };
+  const hooks = {
+    KegeApi: {handle: () => ({status: 200})},
+    KegeAppReload: async () => {},
+    KegeSession: {SessionError: DirectSessionError},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/native/direct_app.js"), "utf8"), {
+    document: {getElementById: get}, window: hooks,
+    Option: function (label, value) { Object.assign(this, {label, value}); },
+    NativeBridge: {authBase: () => authBase, eamsBase: () => eamsBase, beginRound: () => true, endRound() {},
+      beginExamRound() {}, beginGradeRound() {}, finishRound() {}},
+    NativeStorage: Object.assign(gradeStorage(), {
+      clearCredentials: () => true, loadCredentials: () => "", listSemesters: () => "[]",
+      saveSnapshot: () => true, saveCredentials: () => true,
+    }),
+    KegeDirect: {
+      DirectSession: function () { return fakeSession; },
+      createGradeApi: () => ({
+        terms: () => [{id: "101", label: "2025-2026 第 2 学期"}, {id: "100", label: "2025-2026 第 1 学期"}],
+        async refreshTerms() { order.push("grade:terms"); },
+        async grades(id) { return cachedPast.has(id) ? {updatedAt: "2026-12-02T00:00:00Z", rows: []} : null; },
+        isUnpublished: () => false,
+        reset() {},
+        async sync(id) { order.push(`grade:sync:${id}`); cachedPast.add(id); },
+        async syncWithFallback(id) {
+          if (failRefreshWithExpired) throw new DirectSessionError("AUTH_REQUIRED", "会话过期");
+          order.push(`grade:current:${id}`);
+          return {reason: null};
+        },
+      }),
+      createExamApi: () => ({
+        terms: () => [],
+        exams: async () => null,
+        clear: () => true,
+        async sync(id) {
+          if (failRefreshWithExpired) throw new DirectSessionError("AUTH_REQUIRED", "会话过期");
+          order.push(`exam:${id}`);
+        },
+      }),
+    },
+    KegeBridge: {createNativeRequest: () => async () => ({status: 200, body: ""})},
+    KegeExams: {createView: () => ({enter() {}, leave() {}})},
+    KegeGrades: {createView: () => ({enter() {}, leave() {}})},
+    KegeApi: hooks.KegeApi, KegeSession: hooks.KegeSession,
+  });
+
+  get("username").value = "20240001";
+  get("password").value = "secret";
+  await listeners.get("direct-form:submit")({preventDefault() {}});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(order, ["exam:current", "grade:current:current", "grade:terms", "grade:sync:100"]);
+
+  failRefreshWithExpired = true;
+  get("grade-refresh").onclick();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(get("session-expired-dialog").hidden, false);
+  assert.equal(get("app").inert, true);
+  assert.equal(get("expired-goto-settings").focused, true);
+
+  get("expired-goto-settings").onclick();
+  assert.equal(get("session-expired-dialog").hidden, true);
+  assert.equal(get("app").inert, false);
+  assert.deepEqual(clicked, ["settings-entry", "settings-row-account"]);
 });

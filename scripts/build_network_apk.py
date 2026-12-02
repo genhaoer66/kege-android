@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import zipfile
 
+from urllib.parse import urlsplit
+
 from probe_certificates import create_certificates
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,18 +131,49 @@ def vps_host():
     return host
 
 
-def build(variant):
+def update_manifest_url():
+    raw = os.environ.get("KEGE_UPDATE_URL", "").strip()
+    if not raw:
+        path = Path.home() / ".kege-secrets" / "update.env"
+        try:
+            if path.is_symlink():
+                raise SystemExit("Update configuration must not be a symbolic link")
+            for line in path.read_text(encoding="utf-8-sig").splitlines():
+                key, _, value = line.partition("=")
+                if key.strip() == "UPDATE_URL":
+                    raw = value.strip()
+                    break
+        except FileNotFoundError:
+            pass
+        except (OSError, UnicodeError):
+            raise SystemExit("Unable to read local update configuration") from None
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    host = (parsed.hostname or "").lower()
+    if (parsed.scheme.lower() != "https" or parsed.username or parsed.password
+            or parsed.query or parsed.fragment or not parsed.path.endswith(".json")
+            or parsed.port not in (None, 443) or len(host) > 253
+            or not re.fullmatch(rf"(?:{label}\.)+[a-z]{{2,63}}", host)):
+        raise SystemExit("KEGE_UPDATE_URL / UPDATE_URL must be an HTTPS .json URL on a valid DNS host")
+    return raw
+
+
+def build(variant, version_code=None, version_name=None, output_override=None):
     is_t04 = variant == "t04"
     is_usb = variant == "usb"
     is_vps = variant == "vps"
     is_direct = variant == "direct"
     system_ca_only = is_t04 or is_vps or is_direct
     sources = (sorted((DIRECT_APP / "src").rglob("*.java")) +
+               sorted((ROOT / "android/update/src").rglob("*.java")) +
                [ROOT / "android/network/src/com/kege/snut" / name for name in ("CredentialStore.java", "SnapshotStore.java")]
                + sorted((ROOT / "android/src").glob("com/kege/snut/CalendarShare*.java"))
                if is_direct else NETWORK_SOURCES + REMINDER_SOURCES)
     native_assets = DIRECT_NATIVE if is_direct else NATIVE_SOURCES
     host = vps_host() if is_vps else ""
+    update_url = update_manifest_url() if is_direct else ""
     endpoints = t04_endpoints() if is_t04 else ("", "")
     sdk = Path(os.environ["ANDROID_HOME"])
     jdk = Path(os.environ["JAVA_HOME"]) / "bin"
@@ -155,7 +188,8 @@ def build(variant):
         raise SystemExit("Android network build toolchain is incomplete")
 
     state = ROOT / ("build/direct-app" if is_direct else "build/vps-app" if is_vps else "build/t04-app" if is_t04 else "build/usb-fixture" if is_usb else "build/network-app")
-    output = ROOT / ("dist/kege-direct.apk" if is_direct else "dist/kege-vps.apk" if is_vps else "dist/kege-t04-test.apk" if is_t04 else "dist/kege-usb-fixture.apk" if is_usb else "dist/kege-network.apk")
+    default_output = ROOT / ("dist/kege.apk" if is_direct else "dist/kege-vps.apk" if is_vps else "dist/kege-t04-test.apk" if is_t04 else "dist/kege-usb-fixture.apk" if is_usb else "dist/kege-network.apk")
+    output = Path(output_override) if output_override else default_output
     app_root = DIRECT_APP if is_direct else VPS_APP if is_vps else T04_APP if is_t04 else USB_APP if is_usb else MOCK_APP
     build_root = (ROOT / "build").resolve()
     if state.exists() or state.is_symlink():
@@ -231,13 +265,28 @@ def build(variant):
             "    static final String HOST = " + json_string(host) + ";\n" +
             "    private VpsConfig() {}\n}\n")
 
+        update_config = config_source.with_name("UpdateConfig.java")
+        write_text(update_config, "package com.kege.snut;\nfinal class UpdateConfig {\n" +
+            "    static final String MANIFEST_URL = " + json_string(update_url) + ";\n" +
+            "    private UpdateConfig() {}\n}\n")
+
+        manifest_file = app_root / "AndroidManifest.xml"
+        if is_direct and (version_code is not None or version_name is not None):
+            manifest_text = manifest_file.read_text(encoding="utf-8")
+            if version_code is not None:
+                manifest_text = re.sub(r'android:versionCode="\d+"', f'android:versionCode="{version_code}"', manifest_text, count=1)
+            if version_name is not None:
+                manifest_text = re.sub(r'android:versionName="[^"]+"', f'android:versionName="{version_name}"', manifest_text, count=1)
+            manifest_file = work / "AndroidManifest.xml"
+            write_text(manifest_file, manifest_text)
+
         compiled_res = work / "resources.zip"
         raw, aligned, signed = (work / name for name in ("raw.apk", "aligned.apk", "signed.apk"))
         run(aapt, "compile", "--dir", resources, "-o", compiled_res)
-        run(aapt, "link", "--manifest", app_root / "AndroidManifest.xml", "-I", platform,
+        run(aapt, "link", "--manifest", manifest_file, "-I", platform,
             "--java", generated, "-A", assets, "-o", raw, compiled_res)
         run(javac, "--release", "8", "-encoding", "UTF-8", "-classpath", platform,
-            "-d", classes, *(sources if is_direct else sources + [config_source, vps_config]))
+            "-d", classes, *(sources + [update_config] if is_direct else sources + [config_source, vps_config]))
         run(java, "-cp", d8, "com.android.tools.r8.D8", "--lib", platform, "--min-api", "29",
             "--output", dex, *sorted(classes.rglob("*.class")))
         with zipfile.ZipFile(raw, "a", compression=zipfile.ZIP_DEFLATED) as bundle:
@@ -249,8 +298,10 @@ def build(variant):
         run(java, "-jar", signer, "verify", "--verbose", signed)
 
         permissions = subprocess.check_output([str(aapt), "dump", "permissions", str(signed)], encoding="utf-8")
-        package = "com.kege.snut.direct" if is_direct else "com.kege.snut.vps" if is_vps else "com.kege.snut.t04test" if is_t04 else "com.kege.snut.usbfixture" if is_usb else "com.kege.snut.network"
+        package = "com.kege" if is_direct else "com.kege.snut.vps" if is_vps else "com.kege.snut.t04test" if is_t04 else "com.kege.snut.usbfixture" if is_usb else "com.kege.snut.network"
         expected_permissions = ["package: " + package, "uses-permission: name='android.permission.INTERNET'"]
+        if is_direct:
+            expected_permissions.append("uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'")
         if not system_ca_only and not is_usb:
             expected_permissions += ["uses-permission: name='android.permission." + name + "'"
                                      for name in REMINDER_PERMISSIONS]
@@ -284,4 +335,8 @@ def build(variant):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variant", choices=("mock", "t04", "usb", "vps", "direct"), default="mock")
-    build(parser.parse_args().variant)
+    parser.add_argument("--version-code", type=int)
+    parser.add_argument("--version-name")
+    parser.add_argument("--output")
+    parsed = parser.parse_args()
+    build(parsed.variant, parsed.version_code, parsed.version_name, parsed.output)

@@ -38,7 +38,7 @@ class UpdatePolicyTests(unittest.TestCase):
     def test_preview_manifests_do_not_register_the_updater_or_grant_install_permission(self):
         key = "{http://schemas.android.com/apk/res/android}name"
         for path in (ROOT / "android").rglob("AndroidManifest.xml"):
-            if path.parent.name == "update_demo":
+            if path.parent.name in ("update_demo", "direct_app"):
                 continue
             with self.subTest(manifest=path.relative_to(ROOT)):
                 manifest = ET.parse(path).getroot()
@@ -46,6 +46,16 @@ class UpdatePolicyTests(unittest.TestCase):
                                      for el in manifest.findall("./application/provider")))
                 self.assertFalse(any(el.get(key) == "android.permission.REQUEST_INSTALL_PACKAGES"
                                      for el in manifest.findall("./uses-permission")))
+
+    def test_direct_manifest_registers_non_exported_apk_provider(self):
+        key = "{http://schemas.android.com/apk/res/android}"
+        manifest = ET.parse(ROOT / "android/direct_app/AndroidManifest.xml").getroot()
+        self.assertEqual(manifest.attrib["package"], "com.kege")
+        providers = {el.attrib[key + "name"]: el.attrib for el in manifest.findall("./application/provider")}
+        self.assertIn("com.kege.snut.ApkProvider", providers)
+        self.assertEqual(providers["com.kege.snut.ApkProvider"][key + "authorities"], "com.kege.apk-update")
+        self.assertEqual(providers["com.kege.snut.ApkProvider"][key + "exported"], "false")
+        self.assertEqual(providers["com.kege.snut.ApkProvider"][key + "grantUriPermissions"], "true")
 
     def test_update_demo_is_separate_and_offline(self):
         key = "{http://schemas.android.com/apk/res/android}"
@@ -69,3 +79,19 @@ class UpdatePolicyTests(unittest.TestCase):
                             "-classpath", str(android),
                             *(str(source) for source in sorted(UPDATE.glob("*.java"))),
                             *(str(source) for source in sorted((ROOT / "android/update_demo/src").rglob("*.java")))], check=True)
+
+    def test_web_bundle_policy_and_builder_match_allowed_assets(self):
+        java, javac = tool("java"), tool("javac")
+        if not java or not javac:
+            self.skipTest("JDK is not available; set JAVA_HOME to run bundle policy tests")
+        with tempfile.TemporaryDirectory() as build:
+            subprocess.run([javac, "--release", "8", "-encoding", "UTF-8", "-d", build,
+                            str(ROOT / "android/direct_app/src/com/kege/snut/WebBundlePolicy.java"),
+                            str(ROOT / "tests/java/com/kege/snut/WebBundlePolicyTest.java")], check=True)
+            subprocess.run([java, "-cp", build, "com.kege.snut.WebBundlePolicyTest"], check=True)
+            import json, sys
+            sys.path.insert(0, str(ROOT / "scripts"))
+            from build_web_bundle import build_bundle
+            manifest_path, _ = build_bundle(pathlib.Path(build) / "web_out", 2, 4, "https://060131.xyz/static/updates", "test notes")
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual((data["rev"], data["minAppCode"], len(data["files"])), (2, 4, 20))

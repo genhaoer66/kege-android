@@ -1,13 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.kege.snut.direct" android:versionCode="2" android:versionName="1.0">
+    package="com.kege" android:versionCode="4" android:versionName="1.2">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application android:allowBackup="false" android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
-        android:label="课格 · 学校直连" android:icon="@drawable/kege"
+        android:label="课格" android:icon="@drawable/kege"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <provider android:name="com.kege.snut.CalendarShareProvider"
-            android:authorities="com.kege.snut.direct.calendar" android:exported="false"
+            android:authorities="com.kege.calendar" android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider android:name="com.kege.snut.ApkProvider"
+            android:authorities="com.kege.apk-update" android:exported="false"
             android:grantUriPermissions="true" />
         <activity android:name="com.kege.snut.DirectActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>

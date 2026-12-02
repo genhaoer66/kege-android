@@ -192,7 +192,7 @@ class DirectBuildTests(unittest.TestCase):
             for host in ("authserver.snut.edu.cn", "jwgl.snut.edu.cn"):
                 self.assertNotIn(host, (ROOT / "web/native" / name).read_text(encoding="utf-8"))
         manifest = ET.parse(ROOT / "android/direct_app/AndroidManifest.xml").getroot()
-        self.assertEqual(manifest.get("package"), "com.kege.snut.direct")
+        self.assertEqual(manifest.get("package"), "com.kege")
         bridge = (ROOT / "android/direct_app/src/com/kege/snut/DirectNativeBridge.java").read_text(encoding="utf-8")
         for clause in ("DirectPolicy.validate(method, uri, body)", "openConnection(Proxy.NO_PROXY)",
                        "setInstanceFollowRedirects(false)", "MAX_REQUESTS = 16", "BODY_LIMIT = 2 * 1024 * 1024",
@@ -209,7 +209,7 @@ class DirectBuildTests(unittest.TestCase):
         self.assertNotRegex(bridge, r"\bnextRequest\b")
         self.assertRegex(bridge, r"\bprivate long nextAuth;")
         self.assertRegex(bridge, r"\bprivate long nextEams;")
-        self.assertRegex(bridge, r"\bMIN_REQUEST_INTERVAL_MS\s*=\s*3000;")
+        self.assertRegex(bridge, r"\bMIN_REQUEST_INTERVAL_MS\s*=\s*1500;")
         self.assertRegex(bridge, r"\bMAX_REQUESTS\s*=\s*16;")
         self.assertRegex(
             bridge,
@@ -228,7 +228,7 @@ class DirectBuildTests(unittest.TestCase):
                          [("nextAuth", "next"), ("nextEams", "next")])
 
     def test_built_direct_apk_boundary_if_present(self):
-        apk = ROOT / "dist/kege-direct.apk"
+        apk = ROOT / "dist/kege.apk"
         if not apk.is_file():
             self.skipTest("direct APK not built")
         with zipfile.ZipFile(apk) as archive:
@@ -254,7 +254,11 @@ class DirectBuildTests(unittest.TestCase):
             aapt = Path(sdk) / "build-tools/34.0.0" / ("aapt2.exe" if os.name == "nt" else "aapt2")
             if aapt.is_file():
                 result = subprocess.check_output([str(aapt), "dump", "permissions", str(apk)], text=True)
-                self.assertEqual(result.splitlines(), ["package: com.kege.snut.direct", "uses-permission: name='android.permission.INTERNET'"])
+                self.assertEqual(sorted(result.splitlines()), [
+                    "package: com.kege",
+                    "uses-permission: name='android.permission.INTERNET'",
+                    "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'",
+                ])
 
     def test_native_route_and_form_policy_executes_without_network(self):
         jdk = os.environ.get("JAVA_HOME")
