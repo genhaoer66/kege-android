@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>课格 · 学校直连</title>
+<title>课格</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#17407F">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="referrer" content="no-referrer">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='2' fill='%2317407F'/%3E%3Cg fill='none' stroke='%23E8F1FF' stroke-opacity='.55' stroke-width='3'%3E%3Crect x='9' y='9' width='20' height='20' rx='2'/%3E%3Crect x='9' y='35' width='20' height='20' rx='2'/%3E%3Crect x='35' y='35' width='20' height='20' rx='2'/%3E%3C/g%3E%3Crect x='35' y='9' width='20' height='20' rx='2' fill='%23E8F1FF'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23133A78'/%3E%3Crect x='10' y='10' width='20' height='20' rx='4' fill='%232355A3'/%3E%3Crect x='34' y='10' width='20' height='20' rx='4' fill='%23FFD84D'/%3E%3Crect x='10' y='34' width='20' height='20' rx='4' fill='%232355A3'/%3E%3Crect x='34' y='34' width='20' height='20' rx='4' fill='%232355A3'/%3E%3Cg fill='none' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 16.5C24 15 22.5 14.5 20 14.5C17.2 14.5 16 15.7 16 17.3C16 19 17.5 19.6 20 20C22.5 20.4 24 21 24 22.8C24 24.4 22.5 25.5 20 25.5C17.5 25.5 16 24.8 15.8 23.5' stroke='%23FFFFFF'/%3E%3Cpath d='M39.8 25.3V14.7L48.2 25.3V14.7' stroke='%230F2D5E'/%3E%3Cpath d='M16 38.8V45.5C16 48.2 17.7 49.5 20 49.5C22.3 49.5 24 48.2 24 45.5V38.8M39.2 39.2H48.8M44 39.2V49.3' stroke='%23C7DCFF'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/data/periods.js"></script>
 <script defer src="/data/calendar_export.js"></script>
@@ -32,7 +32,7 @@
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
-<symbol id="i-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="2" fill="#17407F"/><g fill="none" stroke="#E8F1FF" stroke-opacity=".55" stroke-width="3"><rect x="9" y="9" width="20" height="20" rx="2"/><rect x="9" y="35" width="20" height="20" rx="2"/><rect x="35" y="35" width="20" height="20" rx="2"/></g><rect x="35" y="9" width="20" height="20" rx="2" fill="#E8F1FF"/></symbol>
+<symbol id="i-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#133A78"/><rect x="10" y="10" width="20" height="20" rx="4" fill="#2355A3"/><rect x="34" y="10" width="20" height="20" rx="4" fill="#FFD84D"/><rect x="10" y="34" width="20" height="20" rx="4" fill="#2355A3"/><rect x="34" y="34" width="20" height="20" rx="4" fill="#2355A3"/><g fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M24 16.5C24 15 22.5 14.5 20 14.5C17.2 14.5 16 15.7 16 17.3C16 19 17.5 19.6 20 20C22.5 20.4 24 21 24 22.8C24 24.4 22.5 25.5 20 25.5C17.5 25.5 16 24.8 15.8 23.5" stroke="#FFFFFF"/><path d="M39.8 25.3V14.7L48.2 25.3V14.7" stroke="#0F2D5E"/><path d="M16 38.8V45.5C16 48.2 17.7 49.5 20 49.5C22.3 49.5 24 48.2 24 45.5V38.8M39.2 39.2H48.8M44 39.2V49.3" stroke="#C7DCFF"/></g></symbol>
 <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
 <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></symbol>
 <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 11h18M8 2v6M16 2v6"/></symbol>
@@ -109,7 +109,7 @@
 <h2 id="exam-title" tabindex="-1">考试安排</h2>
 <p class="exam-notice">显示所选学期的考试安排，时间为北京时间。</p>
 <div class="direct-tools">  <label for="exam-picker">考试学期</label>
-  <select id="exam-picker"><option value="current">学校默认学期</option></select>
+  <div class="direct-picker-row"><select id="exam-picker"><option value="current">学校默认学期</option></select><button id="exam-refresh" type="button" class="secondary">刷新</button></div>
   <p id="exam-round-status" role="status"></p></div>
 <fieldset id="exam-filters" class="exam-filters" disabled>
 <legend class="sr-only">考试筛选</legend>
@@ -140,7 +140,7 @@
 <main id="grade-page" class="container exam-page" aria-labelledby="grade-title" hidden>
 <h2 id="grade-title" tabindex="-1">成绩</h2>
 <div class="direct-tools">    <label for="grade-picker">成绩学期</label>
-    <select id="grade-picker"><option value="current">学校默认学期</option></select>
+    <div class="direct-picker-row"><select id="grade-picker"><option value="current">学校默认学期</option></select><button id="grade-refresh" type="button" class="secondary">刷新</button></div>
         <p id="grade-round-status" role="status"></p></div>
 <p id="grade-freshness"></p>
 <p id="grade-status" class="exam-result-message" role="status"></p>
@@ -168,16 +168,26 @@
 <h2 id="settings-appearance-title" tabindex="-1">外观</h2>
 <div id="theme-options" role="radiogroup" aria-label="界面风格">
 <button type="button" role="radio" data-theme="blueprint" aria-checked="true" tabindex="0"><span class="theme-preview" data-theme="blueprint" aria-hidden="true"></span>蓝图</button>
-<button type="button" role="radio" data-theme="paper" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="paper" aria-hidden="true"></span>白图</button>
-<button type="button" role="radio" data-theme="turquoise" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="turquoise" aria-hidden="true"></span>松石</button>
-<button type="button" role="radio" data-theme="night" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="night" aria-hidden="true"></span>夜航</button>
 <button type="button" role="radio" data-theme="claude" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="claude" aria-hidden="true"></span>Claude</button>
 <button type="button" role="radio" data-theme="codex" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="codex" aria-hidden="true"></span>Codex</button>
+<button type="button" role="radio" data-theme="deepseek" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="deepseek" aria-hidden="true"></span>DeepSeek</button>
+<button type="button" role="radio" data-theme="matcha" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="matcha" aria-hidden="true"></span>抹茶</button>
+<button type="button" role="radio" data-theme="bauhaus" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="bauhaus" aria-hidden="true"></span>包豪斯</button>
+<button type="button" role="radio" data-theme="amber" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="amber" aria-hidden="true"></span>暗房</button>
+<button type="button" role="radio" data-theme="aurora" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="aurora" aria-hidden="true"></span>极光</button>
 </div></section>
 <section id="about-settings" class="settings-subpage" role="region" aria-labelledby="settings-about-title" hidden>
 <button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
 <h2 id="settings-about-title" tabindex="-1">关于与隐私</h2>
-<p id="privacy-summary">凭据仅用于学校 HTTPS 认证；教务回调与数据读取使用明文 HTTP，请仅在可信网络同步。缓存保存在本机。导出的日程文件包含课程信息，请仅分享给可信的应用或接收方。</p></section>
+<p id="privacy-summary">凭据仅用于学校 HTTPS 认证；教务回调与数据读取使用明文 HTTP，请仅在可信网络同步。缓存保存在本机。导出的日程文件包含课程信息，请仅分享给可信的应用或接收方。</p>
+<section id="direct-update" class="direct-tools" aria-labelledby="direct-update-title">
+<h3 id="direct-update-title">应用更新</h3>
+<p id="update-version"></p>
+<div id="update-url-box"><label for="update-manifest-url">更新清单地址（HTTPS）</label><input id="update-manifest-url" type="url" placeholder="https://example.com/version.json" autocomplete="off" spellcheck="false"></div>
+<div class="update-actions"><button id="check-update" class="secondary" type="button">检查更新</button><button id="install-update" class="primary" type="button" hidden>下载并安装</button><button id="apply-bundle" class="primary" type="button" hidden>立即应用并刷新</button></div>
+<p id="update-status" role="status"></p>
+<p id="update-notes" hidden></p>
+</section></section>
 <section id="diagnostic-settings" class="settings-subpage" role="region" aria-labelledby="settings-diagnostic-title" hidden>
 <button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
 <h2 id="settings-diagnostic-title" tabindex="-1">脱敏诊断</h2>
@@ -193,6 +203,7 @@
 </div></nav>
 </div>
 <div id="logout-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-logout></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-title"><h2 id="logout-title">退出登录？</h2><p>将清除本机保存的登录信息、会话及全部课表、考试和成绩缓存。</p><p id="logout-error" role="alert" hidden></p><div class="logout-actions"><button id="logout-cancel" type="button">取消</button><button class="primary" id="logout-confirm" type="button">确认退出</button></div></section></div>
+<div id="session-expired-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-expired></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="expired-title"><h2 id="expired-title">登录会话已过期</h2><p>当前教务登录会话已过期，请到设置页面重新登录教务系统。</p><div class="logout-actions"><button id="expired-close" type="button">知道了</button><button class="primary" id="expired-goto-settings" type="button">去设置重新登录</button></div></section></div>
 <div id="sheet" class="sheet" hidden><div class="scrim" data-close></div><div id="sheet-dialog" class="sheet-dialog" role="dialog" aria-modal="true" aria-labelledby="sheet-name" tabindex="-1">
 <div class="handle" aria-hidden="true"></div><div class="sheet-top"><p id="sheet-meta"></p><button id="sheet-close" type="button" aria-label="关闭课程详情">×</button></div>
 <h2 id="sheet-name"></h2><dl id="sheet-facts"></dl><section id="sheet-meetings"><h3>本周排课</h3><div id="meeting-list"></div></section></div></div>

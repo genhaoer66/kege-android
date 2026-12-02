@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const {test} = require("node:test");
 
 const css = readFileSync("web/style.css", "utf8");
-const ids = ["blueprint", "paper", "turquoise", "night", "claude", "codex"];
+const ids = ["blueprint", "claude", "codex", "deepseek", "matcha", "bauhaus", "amber", "aurora"];
 const palettes = new Map();
 const schemes = new Map();
 for (const [, id, body] of css.matchAll(/^.*:root\[data-theme="([a-z]+)"\][^{]*\{([^}]+)\}/gm)) {
@@ -24,9 +24,11 @@ function contrast(a, b) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-test("六套外观有独立色值，蓝图也是无属性时的默认主题", () => {
+test("八套精选外观有独立色值，蓝图也是无属性时的默认主题", () => {
   assert.deepEqual([...palettes.keys()], ids);
-  assert.deepEqual([...schemes.values()], ["dark", "light", "light", "dark", "light", "dark"]);
+  assert.deepEqual([...schemes.values()], [
+    "dark", "light", "dark", "light", "light", "light", "dark", "dark",
+  ]);
   assert.match(css, /^:root, :root\[data-theme="blueprint"\]/m);
   for (const entry of ["web/index.html", "web/native/direct_login.html"]) {
     const html = readFileSync(entry, "utf8");

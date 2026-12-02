@@ -97,9 +97,10 @@ class DockMarkupTest(unittest.TestCase):
                 options = markup.by_id["theme-options"][1]
                 self.assertEqual((options["role"], options["aria-label"]), ("radiogroup", "界面风格"))
                 self.assertEqual([b["data-theme"] for b in markup.radios],
-                                 ["blueprint", "paper", "turquoise", "night", "claude", "codex"])
+                                 ["blueprint", "claude", "codex", "deepseek",
+                                  "matcha", "bauhaus", "amber", "aurora"])
                 self.assertEqual([(b["aria-checked"], b["tabindex"]) for b in markup.radios],
-                                 [("true", "0")] + [("false", "-1")] * 5)
+                                 [("true", "0")] + [("false", "-1")] * 7)
                 self.assertIn("hidden", markup.by_id["semester-estimate"][1])
                 self.assertIn("hidden", markup.by_id["semester-adjustments"][1])
                 self.assertEqual(markup.by_id["semester-adjust"][1]["aria-controls"], "semester-adjustments")
