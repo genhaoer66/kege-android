@@ -1,10 +1,11 @@
-# 课格 · Android
+# 课格 Kege · Android
 
 在自己的手机上查看陕西理工大学教务系统里的**课表、考试安排和成绩**。
 
-每位同学在自己的手机上输入本人的学号、密码和图形验证码，应用直接登录学校教务并**只读**取数据，存在手机本机，账号密码不经过任何第三方服务器。
+- **应用官网与直接下载**：[`https://kege.060131.xyz/`](https://kege.060131.xyz/)
+- **直连只读设计**：每位同学在自己的手机上输入本人的学号、密码和图形验证码，应用直连学校教务并**只读**取数据，存在手机本机，账号密码不经过任何第三方服务器。
 
-> **状态：研究原型，不是正式发行版。** 目前只在一台 Android 14 实体机上验证过，使用调试签名，没有经过独立的安全审计。请先阅读下面的[使用前须知](#使用前须知)。
+> **当前版本：`v1.2`（包名 `com.kege`，已在 Android 实体机日常可用验证）。** 继续使用调试签名以便原位覆盖升级，尚未经过独立安全审计；教务读取段仍保留学校仅 HTTP 的已知网络限制，使用前请先阅读[使用前须知](#使用前须知)。
 
 ## 功能
 
@@ -12,15 +13,16 @@
 |---|---|
 | 课表 | 今日、整周视图，按教学周显示；直连版可按学期名自动估算第一周周一，支持提前／推后一周或手动选日期；断网后显示本机缓存和上次更新时间 |
 | 考试安排 | 当前学期，并可选择往期学期；不同批次（如期末、重修）可切换 |
-| 成绩 | 当前学期与往期学期；每条记录显示学年学期标签 |
+| 成绩 | 当前学期与往期学期；每条记录显示学年学期标签，按会话缓存项目与学期以减少重复请求 |
 | 往期学期 | 按需手动选择并同步，每个学期独立缓存，可离线查看 |
 | 评教提醒 | 学校要求先评教才显示成绩时，会明确提示，并自动改显示最近一个有成绩的学期 |
 | 日历导出 | 已并入直连版：课表右上角「更多选项」生成 `.ics` 并调用系统分享 |
 | 课前提醒 | 离线预览版提供，尚未并入直连版 |
 | 设置 | 底栏「设置」列出账号与同步、外观、关于与隐私、脱敏诊断，点一行进入详情；图签留在一级列表底部 |
-| 外观 | 「设置 → 外观」提供蓝图（默认）、白图、松石、夜航、Claude 和 Codex，点色块立即应用并保存；离线预览也支持 |
+| 外观 | 「设置 → 外观」提供 **8 套精选风格**：蓝图（默认）、Claude、Codex、DeepSeek、抹茶、包豪斯、暗房、极光，配套独立字体、圆角、阴影与背景纹理 |
+| 应用内更新与资源热更新 | `v1.1` 起内置 HTTPS 应用内更新；`v1.2` 起支持基于 SHA-256 校验与路径白名单的 **WebBundle 在线界面资源热更新**，无需重新装包即可更新样式与页面 |
 
-直连版进入登录页时会预取学校登录页及所需的验证码，不发送学号或密码；教学数据仅在主动登录或同步时读取，不会在后台自动联网。学期起始日以校方通知为准；估算值不会写成手动设置。
+直连版进入登录页时会在后台预取学校登录页与图形验证码（不发送账号密码），减少等待时间；教学数据仅在主动登录或同步时读取。学期起始日以校方通知为准；估算值不会写成手动设置。
 
 ## 使用前须知
 
@@ -34,14 +36,15 @@
 
 ## 隐私
 
-- 不接入分析、广告或崩溃上报，不使用 CDN；界面资源随 APK 打包。
-- 仅声明 `INTERNET` 权限；界面设置了防截屏（`FLAG_SECURE`）。
+- 不接入分析、广告或崩溃上报，不使用第三方公共 CDN；核心前端资源随 APK 打包。
+- 声明 `INTERNET` 与应用内升级所需的 `REQUEST_INSTALL_PACKAGES` 权限，安装包手递手共享采用私有非导出 `ApkProvider` 与 `SHA-256` + 签名校验；界面设置了防截屏（`FLAG_SECURE`）。
+- 资源热更新通过同域 HTTPS 校验 `bundle.json` 与全量 `SHA-256` 哈希，仅允许覆盖 `WebBundlePolicy` 白名单内的受信任前端文件，WebView 继续保持 `setBlockNetworkLoads(true)`。
 - 诊断信息只含阶段、状态码和固定标签，**不含**学号、密码、验证码、票据、Cookie、页面正文或成绩。
 - 详见 [PRIVACY.md](PRIVACY.md) 与 [SECURITY.md](SECURITY.md)。
 
 ## 安装
 
-v1.0 起，仓库的 Releases 页面提供直连版 APK（`kege-direct-v1.0.apk`，附 SHA-256）；仓库为私有，需先被加为协作者才能下载。也可以自行构建。安装调试 APK 时，Android 可能要求为文件来源开启“允许安装未知应用”，安装后可关闭；部分厂商系统（如 vivo）还会弹出一次安全拦截提示。
+可直接前往应用官网 [`https://kege.060131.xyz/`](https://kege.060131.xyz/) 或本仓库的 **Releases** 页面下载最新安装包（如 `kege-v1.2.apk`，附 `SHA-256` 校验值）。已安装 `v1.1+` 的用户可在 App **「设置 → 关于与隐私 → 检查更新」** 中直接一键检查并原位升级；也可以按下方命令自行构建。安装更新包时 Android 会请求一次「允许安装未知应用」权限。
 
 **系统要求：** Android 10（API 29）及以上，目标 API 34。
 
@@ -52,11 +55,12 @@ v1.0 起，仓库的 Releases 页面提供直连版 APK（`kege-direct-v1.0.apk`
 ```powershell
 $env:JAVA_HOME    = 'D:\AndroidDev\jdk-17'
 $env:ANDROID_HOME = 'D:\AndroidDev\sdk'
+$env:KEGE_UPDATE_URL = 'https://060131.xyz/static/updates/version.json' # 可选，注入默认 HTTPS 更新清单地址
 python scripts/build_network_apk.py --variant direct
-adb -d install -r dist/kege-direct.apk
+adb -d install -r dist/kege.apk
 ```
 
-成功时会打印 `PASS isolated school direct ... APK build`，产物为 `dist/kege-direct.apk`（包名 `com.kege.snut.direct`）。构建命令本身不联网。
+成功时会打印 `PASS isolated school direct ... APK build`，产物为 `dist/kege.apk`（包名 `com.kege`）。构建命令本身不联网；`scripts/build_web_bundle.py` 可同时生成用于在线热更新的 `bundle.json` 与静态文件目录。
 
 ### 其他构建变体
 
@@ -66,7 +70,7 @@ adb -d install -r dist/kege-direct.apk
 |---|---|---|---|
 | 离线预览 | `kege-preview.apk` | 只显示虚构课表、考试、成绩样例 | 无 `INTERNET` 权限 |
 | 提醒演示 | `kege-reminder-demo.apk` | 课前提醒的真机测试 | 无 `INTERNET` 权限 |
-| **direct** | `kege-direct.apk` | **学号密码直连教务，读取课表、考试、成绩** | 认证 HTTPS；教务仅 `jwgl.snut.edu.cn` HTTP |
+| **direct** | `dist/kege.apk` | **学号密码直连教务，读取课表、考试、成绩，支持在线资源热更新与 APK 升级** | 认证 HTTPS；教务仅 `jwgl.snut.edu.cn` HTTP；更新清单为配置 HTTPS 域名 |
 | vps | `kege-vps.apk` | 经自己的服务器读取单人课表快照，仅服务器所有者本人使用 | 仅自己的 HTTPS 域名 |
 | usb-fixture | `kege-usb-fixture.apk` | USB 实体机联调，见 [USB-FIXTURE.md](docs/USB-FIXTURE.md) | 仅本机 TLS 测试服务 |
 | network (mock) | `kege-network.apk` | 登录与会话恢复的模拟器自动化，禁止实体机使用 | 仅 `10.0.2.2` |
