@@ -29,13 +29,19 @@ class NavigationMarkup(HTMLParser):
 
 class DockMarkupTest(unittest.TestCase):
     def test_primary_order_targets_and_initial_state(self):
+        for entry, hidden in (("web/index.html", ["exam-entry", "grade-entry"]),
+                              ("web/native/direct_login.html", [])):
+            with self.subTest(entry=entry):
+                self.check_dock(entry, hidden)
+
+    def check_dock(self, entry, hidden):
         nav = NavigationMarkup()
-        nav.feed((ROOT / "web/index.html").read_text(encoding="utf-8"))
+        nav.feed((ROOT / entry).read_text(encoding="utf-8"))
         self.assertEqual([b["id"] for b in nav.buttons],
                          ["course-entry", "exam-entry", "grade-entry", "settings-entry"])
         self.assertEqual([b["aria-controls"] for b in nav.buttons],
                          ["course-layout", "exam-page", "grade-page", "settings-page"])
         self.assertEqual([b["id"] for b in nav.buttons if b.get("aria-current") == "page"], ["course-entry"])
-        self.assertEqual([b["id"] for b in nav.buttons if "hidden" in b], ["exam-entry", "grade-entry"])
+        self.assertEqual([b["id"] for b in nav.buttons if "hidden" in b], hidden)
         self.assertEqual([p for p in (b["aria-controls"] for b in nav.buttons) if "hidden" not in nav.pages[p]],
                          ["course-layout"])

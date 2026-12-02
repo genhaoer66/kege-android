@@ -464,8 +464,9 @@ test("direct grade logout clears the session, fresh grade state and all persiste
       replaceChildren() {}, removeAttribute() {}, reset() {}});
     return nodes.get(id);
   };
+  const hooks = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/native/direct_app.js"), "utf8"), {
-    document: {getElementById: get}, confirm: () => true,
+    document: {getElementById: get}, window: hooks,
     Option: function (label, value) { Object.assign(this, {label, value}); },
     NativeBridge: {authBase: () => authBase, eamsBase: () => eamsBase},
     NativeStorage: Object.assign(storage, {clearCredentials: () => true, loadCredentials: () => "", listSemesters: () => "[]"}),
@@ -474,7 +475,7 @@ test("direct grade logout clears the session, fresh grade state and all persiste
     KegeGrades: {createView: () => ({leave() {}})}
   });
   assert.equal((await gradeApi.grades()).stale, false);
-  get("clear").onclick();
+  assert.equal(hooks.KegeDirectLogout().status, 200);
   assert.deepEqual(rounds, ["retain", "end"]);
   assert.equal(await gradeApi.grades(), null);
   assert.equal(storage.previous, "");

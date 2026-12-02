@@ -92,6 +92,21 @@ class ManifestPrivacyTest(unittest.TestCase):
         self.assertIn("connect-src 'none'", html)
         self.assertIn("img-src data:", html)
 
+    def test_direct_calendar_provider_is_private_and_local_asset_boundary_remains(self):
+        manifest = ET.parse(ROOT / "direct_app/AndroidManifest.xml").getroot()
+        providers = manifest.findall("application/provider")
+        self.assertEqual([provider.attrib for provider in providers], [{
+            ANDROID + "name": "com.kege.snut.CalendarShareProvider",
+            ANDROID + "authorities": "com.kege.snut.direct.calendar",
+            ANDROID + "exported": "false", ANDROID + "grantUriPermissions": "true",
+        }])
+        activity = (ROOT / "direct_app/src/com/kege/snut/DirectActivity.java").read_text(encoding="utf-8")
+        for clause in ('FLAG_SECURE', 'setBlockNetworkLoads(true)', 'setAllowFileAccess(false)',
+                       'setAllowContentAccess(false)', '"kege.invalid".equals(uri.getEncodedAuthority())',
+                       'path.matches(', 'new CalendarShareBridge(this), "KegeCalendarShare"'):
+            self.assertIn(clause, activity)
+        self.assertNotIn('data/.*', activity)
+
     def test_transport_policies_are_exact_and_variant_specific(self):
         # Compare complete trees to catch extra trust anchors, debug overrides,
         # nested domain rules, or subdomain and pin-bypass flags.

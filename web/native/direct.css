@@ -1,23 +1,11 @@
-.direct main { width: min(100% - 2rem, 42rem); margin: 0 auto; padding: 2rem 0; line-height: 1.55; }
-.direct [hidden] { display: none !important; }
-.direct header { border-bottom: 2px solid currentColor; margin-bottom: 1.25rem; }
-.direct h1 { margin: 0 0 .5rem; font-size: var(--fs-display); }
-.direct h2 { font-size: var(--fs-h2); }
-.direct h3 { font-size: var(--fs-h3); }
-.direct .direct-kicker { margin: 0; font-weight: 700; letter-spacing: .08em; }
-.direct h2, .direct h3 { margin: .85rem 0 .3rem; }
-.direct details { margin-top: 1rem; }
-.direct summary { cursor: pointer; font-weight: 700; padding: .65rem 0; }
-.direct .direct-notice { border-inline-start: .2rem solid #ac7547; padding-inline-start: .8rem; }
-.direct fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
-.direct label, .direct #captcha-image { display: block; }
-.direct input:not([type=checkbox]), .direct select { display: block; width: 100%; min-height: 44px; margin: .25rem 0 .75rem; padding: .45rem .65rem; border: 1px solid; border-radius: .3rem; background: Canvas; color: CanvasText; font: inherit; }
-.direct #captcha-image { max-width: 100%; max-height: 8rem; margin: .3rem 0; }
-.direct button { min-height: 44px; margin: .65rem .3rem 0 0; }
-.direct :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.direct li { padding: .45rem 0; overflow-wrap: anywhere; }
-.direct footer { border-top: 1px solid currentColor; margin-top: 1rem; }
-
-.direct dialog { width: min(100% - 2rem, 28rem); padding: 1rem; background: Canvas; color: CanvasText; }
-.direct dialog::backdrop { background: rgb(0 0 0 / .55); }
-.direct #sync-diagnostic { display: block; box-sizing: border-box; width: 100%; padding: .45rem .65rem; background: Canvas; color: CanvasText; }
+/* 仅直连：登录、选学期与脱敏诊断。 */
+.direct-login {padding-top:clamp(16px,6vh,48px);text-align:start}
+.direct-login form,.direct-tools {margin-block:16px;padding:12px;border:1px solid var(--border);background:var(--surface)}
+.direct-login fieldset {border:0;padding:0;margin:0;min-inline-size:0}
+.direct-notice {border-inline-start:2px solid var(--border);padding-inline-start:12px}
+.direct-login label,.direct-tools label {display:block}
+.direct-login input:not([type=checkbox]),.direct-tools select,#sync-diagnostic {display:block;width:100%;min-height:44px;margin-block:4px 10px;padding:8px;border:1px solid var(--border);border-radius:2px;background:var(--surface);color:var(--text);font:inherit}
+.direct-login .direct-check {min-height:44px;display:flex;align-items:center;gap:8px}
+#captcha-image {display:block;max-width:100%;max-height:128px}
+.direct-login button,.direct-tools button {margin:4px 4px 4px 0;padding-inline:10px;border:1px solid var(--border)}
+#sync-diagnostic {overflow-wrap:anywhere;resize:vertical;font-family:var(--font-num)}

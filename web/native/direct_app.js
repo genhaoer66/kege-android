@@ -26,10 +26,6 @@ const examStatus = (message, diagnostic = "") => {
   $("exam-round-status").textContent = [message, diagnostic].filter(Boolean).join(" ");
 };
 const examView = KegeExams.createView($, node, () => api.exams(examPicker.value), () => null, true, {readOnly: true});
-$("exam-entry").addEventListener("toggle", () => {
-  if ($("exam-entry").open) { refreshExamTerms(); examView.enter(); }
-  else examView.leave();
-});
 const gradePicker = $("grade-picker");
 const gradeView = KegeGrades.createView($, node, () => gradeApi.grades(gradePicker.value), {direct: true});
 function refreshGradeTerms(selected = gradePicker.value) {
@@ -51,61 +47,14 @@ const unpublishedMessage = () => {
     ? "这个学期的成绩还没有公布，通常是还没考试或成绩尚未录入。想看往期成绩，请点“获取往期学期”。"
     : "所选学期的成绩还没有公布，已保留你本机已有的成绩。";
 };
-$("grade-entry").addEventListener("toggle", () => {
-  if ($("grade-entry").open) {
-    refreshGradeTerms();
-    gradeView.enter();
-  } else gradeView.leave();
-});
 let busy = false;
-let snapshot = null;
+let hasCache = false;
 const status = (message, diagnostic = "") => {
-  $("sync-status").textContent = message;
+  if (message) $("sync-status").textContent = $("app-sync-status").textContent = message;
   const field = $("sync-diagnostic");
   field.value = diagnostic;
   field.hidden = !diagnostic;
 };
-function render(value) {
-  snapshot = value;
-  $("result").hidden = !value;
-  const courses = $("courses");
-  courses.replaceChildren();
-  if (!value) return;
-  $("term-title").textContent = value.semesterLabel;
-  $("freshness").textContent = value.stale ? "正在显示本机缓存" : "已从学校同步";
-  const days = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-  days.forEach((day, index) => {
-    const entries = value.courses.filter((item) => item.day === index).sort((a, b) => a.units[0] - b.units[0]);
-    if (!entries.length) return;
-    const heading = document.createElement("h3");
-    heading.textContent = day;
-    const list = document.createElement("ul");
-    for (const item of entries) {
-      const line = document.createElement("li");
-      const title = document.createElement("strong");
-      title.textContent = item.name;
-      line.append(title, document.createElement("br"),
-        `第 ${item.units.join("、")} 节 · 第 ${item.weeks.join("、")} 周` +
-        [item.room, item.teachers].filter(Boolean).map((text) => " · " + text).join(""));
-      list.append(line);
-    }
-    courses.append(heading, list);
-  });
-}
-function cache(id) {
-  const raw = id && storage.loadSnapshot(id);
-  const value = raw ? JSON.parse(raw) : null;
-  return value && value.semesterId === id && Array.isArray(value.courses) && value.courses.length ? value : null;
-}
-function refreshTerms(selected) {
-  const terms = JSON.parse(storage.listSemesters()).reverse();
-  const picker = $("cache-term");
-  picker.replaceChildren(...terms.map(({id, label}) => new Option(label, id)));
-  picker.hidden = !terms.length;
-  picker.labels[0].hidden = picker.hidden;
-  if (selected && terms.some(({id}) => id === selected)) picker.value = selected;
-  return picker.value;
-}
 function controls() {
   const pending = Boolean(session.challenge);
   $("credentials").disabled = busy;
@@ -114,8 +63,8 @@ function controls() {
   $("submit").disabled = busy;
   examPicker.disabled = $("exam-terms").disabled = $("sync-exams").disabled = $("sync-grades").disabled = $("grade-terms").disabled = busy || session.active;
   gradePicker.disabled = busy;
-  $("clear").disabled = busy;
-  $("cache-term").disabled = busy;
+  $("logout-button").disabled = $("relogin").disabled = $("menu-sync").disabled = busy;
+  $("login-back").disabled = busy;
   $("cancel").hidden = busy || !session.active;
   $("submit").textContent = busy ? "正在请求学校…" : "登录并同步课表";
   if (!pending) $("captcha-image").removeAttribute("src");
@@ -137,7 +86,7 @@ function clearLogin() {
   controls();
 }
 async function prefetch(refresh = false) {
-  if (busy || (session.active && !refresh) || !$("sync").open) return;
+  if (busy || (session.active && !refresh) || $("login").hidden) return;
   busy = true;
   controls();
   $("captcha").value = "";
@@ -148,20 +97,45 @@ async function prefetch(refresh = false) {
     status(reason instanceof KegeSession.SessionError ? reason.message : "无法预取学校登录页。", session.diagnostic());
   } finally {
     busy = false;
-    if (!$("sync").open && session.active) clearLogin();
+    if ($("login").hidden && session.active) clearLogin();
     controls();
     if (refresh && session.challenge) $("captcha").focus();
   }
 }
 $("refresh-captcha").onclick = () => prefetch(true);
-$("sync").addEventListener("toggle", () => {
-  if ($("sync").open) void prefetch();
-  else if (!busy && session.active) clearLogin();
-});
+function showLogin() {
+  if (busy) return;
+  ["boot", "fatal", "app"].forEach((id) => { $(id).hidden = true; });
+  $("boot").setAttribute("aria-busy", "false");
+  $("login").hidden = false;
+  $("login-diagnostic-slot").append($("sync-diagnostic"));
+  $("login-back").hidden = !hasCache && KegeApi.handle("/api/timetable").status !== 200;
+  try {
+    const stored = JSON.parse(storage.loadCredentials() || "null");
+    if (stored) {
+      $("username").value = stored.username;
+      $("password").value = stored.password;
+      $("remember").checked = true;
+    }
+  } catch (_) { status("未能读取本机保存的登录信息。"); }
+  $("direct-title").focus();
+  void prefetch();
+}
+window.KegeNetworkLogin = {show: showLogin};
+window.KegeDirectSync = showLogin;
+window.KegeDirectViews = {
+  exam: {enter() { refreshExamTerms(); examView.enter(); }, leave() { examView.leave(); }},
+  grade: {enter() { refreshGradeTerms(); gradeView.enter(); }, leave() { gradeView.leave(); }}
+};
+$("login-back").onclick = () => {
+  clearLogin();
+  $("direct-form").reset();
+  $("settings-diagnostic-slot").append($("sync-diagnostic"));
+  window.KegeAppReload();
+};
 $("direct-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
-  const cachedId = snapshot?.semesterId || $("cache-term").value;
   const remember = $("remember").checked;
   busy = true;
   controls();
@@ -177,25 +151,25 @@ $("direct-form").addEventListener("submit", async (event) => {
     const saved = storage.saveSnapshot(JSON.stringify(value), value.updatedAt, value.semesterId);
     const credentialsSaved = !remember || storage.saveCredentials($("username").value.trim(), $("password").value);
     $("password").value = $("captcha").value = "";
-    refreshTerms(value.semesterId);
-    render(value);
-    if (saved) $("sync").open = false;
-    status(!saved ? "已读取课表，但未能写入本机缓存。" : !credentialsSaved ? "已同步课表，但未能记住凭据。" : "课表已同步并保存到本机。");
+    $("direct-form").reset();
+    if (saved) {
+      hasCache = true;
+      $("settings-diagnostic-slot").append($("sync-diagnostic"));
+      const settings = KegeApi.handle("/api/settings", {selectedSemesterId: value.semesterId}, "POST");
+      window.KegeAppReload(settings.status === 200 ? undefined : value.semesterId);
+    }
     // Chain the current-term exams and grades on the retained session. A failed step never undoes the
     // saved timetable; rate limits or an expired session stop the chain so the school is not hit again.
     status("课表已保存，正在继续同步考试和成绩…");
     if (await syncExams("current") !== "stop") await syncGrades("current");
-    status(saved ? "课表、考试和成绩已处理完毕，详情见各自的区域。" : "已读取课表，但未能写入本机缓存。");
+    status(!saved ? "已读取课表，但未能写入本机缓存。" : !credentialsSaved ? "课表已保存，但未能记住登录信息。" : "课表同步完成；考试和成绩请查看各自的状态。");
   } catch (reason) {
     $("password").value = $("captcha").value = "";
-    const fallback = cache(cachedId) || cache(refreshTerms());
-    render(fallback);
-    if (fallback) refreshTerms(fallback.semesterId);
     status(reason instanceof KegeSession.SessionError ? reason.message : "同步或本机存储失败，未用异常响应覆盖缓存。",
       session.diagnostic());
   } finally {
     busy = false;
-    if (!$("sync").open && session.active) clearLogin();
+    if ($("login").hidden && session.active) clearLogin();
     controls();
     if (session.challenge) $("captcha").focus();
   }
@@ -295,9 +269,8 @@ $("sync-grades").onclick = async () => {
   finally { busy = false; controls(); }
 };
 $("cancel").onclick = () => { clearLogin(); status("本轮同步已取消。"); };
-$("cache-term").onchange = () => render(cache($("cache-term").value));
-$("clear").onclick = () => {
-  if (busy || !confirm("清除本机的账号密码、会话及全部课表、考试和成绩缓存？")) return;
+window.KegeDirectLogout = () => {
+  if (busy) return {status: 409, body: {error: "请等待同步结束后再退出。"}};
   session.stop();
   const clearedCredentials = storage.clearCredentials();
   gradeApi.reset();
@@ -309,27 +282,14 @@ $("clear").onclick = () => {
   gradeView.leave();
   $("grade-list").replaceChildren();
   $("grade-freshness").textContent = $("grade-status").textContent = "";
-  if ($("grade-entry").open) gradeView.enter();
   examView.leave();
-  if ($("exam-entry").open) examView.enter();
+  $("exam-list").replaceChildren();
   $("direct-form").reset();
-  refreshTerms();
-  render(null);
-  $("sync").open = false;
+  hasCache = false;
+  status("已清除当前同步状态。");
   controls();
-  status(clearedCredentials && clearedSnapshots ? "已退出并清除本机数据。" : "部分本机数据未能清除，请重试。");
+  return clearedCredentials && clearedSnapshots ? {status: 200, body: {cleared: true}} :
+    {status: 500, body: {error: "部分本机数据未能清除，请重试。"}};
 };
-try {
-  const cached = cache(refreshTerms());
-  render(cached);
-  if (cached) $("sync").open = false;
-  const stored = JSON.parse(storage.loadCredentials() || "null");
-  if (stored) {
-    $("username").value = stored.username;
-    $("password").value = stored.password;
-    $("remember").checked = true;
-  }
-} catch (_) { status("未能读取本机保存的数据。"); }
 controls();
-if ($("sync").open) void prefetch();
-}());
+})();

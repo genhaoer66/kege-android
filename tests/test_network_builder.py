@@ -211,7 +211,9 @@ class DirectBuildTests(unittest.TestCase):
             names = set(archive.namelist())
             self.assertEqual({name for name in names if name.startswith("assets/")},
                              {"assets/index.html", "assets/style.css", "assets/direct.css",
-                              "assets/data/exams.js", "assets/data/grades.js", "assets/data/timetable.js"} |
+                              "assets/app.js", "assets/data/periods.js",
+                              "assets/data/calendar_export.js", "assets/data/exams.js", "assets/data/grades.js",
+                              "assets/data/timetable.js"} |
                              {"assets/native/" + name for name in DIRECT_NATIVE})
             self.assertFalse(any("network_ca" in name or name.startswith("res/raw/") for name in names))
             self.assertNotIn(b"com/kege/snut/NetworkActivity", archive.read("classes.dex"))
@@ -220,6 +222,9 @@ class DirectBuildTests(unittest.TestCase):
                               b'id="captcha"', b'id="captcha-image"', b'id="refresh-captcha"'):
                 self.assertIn(component, html)
             self.assertIn(b"session.prefetch", archive.read("assets/native/direct_app.js"))
+            self.assertIn(b"globalThis.KegeBundledPeriods =", archive.read("assets/data/periods.js"))
+            self.assertIn(b"com/kege/snut/CalendarShareProvider", archive.read("classes.dex"))
+            self.assertLess(html.index(b'/native/direct_api.js'), html.index(b'/app.js'))
         sdk = os.environ.get("ANDROID_HOME")
         if sdk:
             aapt = Path(sdk) / "build-tools/34.0.0" / ("aapt2.exe" if os.name == "nt" else "aapt2")

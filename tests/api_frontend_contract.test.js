@@ -10,7 +10,13 @@ test("frontend uses the injected API capability without an isApp branch", functi
   assert.match(source, /KegeApi\s*&&\s*typeof\s+window\.KegeApi\.handle/);
   assert.ok(source.indexOf('path === "/api/calendar/export"') < source.indexOf('window.KegeApi && typeof window.KegeApi.handle'));
   assert.match(source, /api\("\/api\/calendar\/export", \{ics: ics\}, "POST"\)/);
-  assert.match(source, /calendar-export-button/);
+  assert.match(source, /menu-export.*exportCalendar/);
+  for (const entry of ["web/index.html", "web/native/direct_login.html"]) {
+    const html = fs.readFileSync(entry, "utf8");
+    assert.match(html, /id="more-options"[^>]+aria-haspopup="menu"[^>]+aria-expanded="false"/);
+    assert.match(html, /id="menu-export"[^>]+role="menuitem"/);
+    assert.match(html, /<dialog id="timetable-settings"/);
+  }
   assert.ok(source.indexOf('path === "/api/reminders/settings"') < source.indexOf('window.KegeApi && typeof window.KegeApi.handle'));
   assert.match(source, /api\("\/api\/reminders\/settings", null, "POST"\)/);
   assert.match(source, /api\("\/api\/settings",\s*null,\s*"GET"\)/);

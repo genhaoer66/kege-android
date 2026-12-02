@@ -1,4 +1,4 @@
-﻿(function (root, factory) {
+(function (root, factory) {
   "use strict";
   var api = factory(root);
   if (typeof module !== "undefined") module.exports = api;
@@ -8,7 +8,7 @@
 
   // 原图行数与教学节次数分离；查询只按五个教学大节映射第 1-10 节。
   var nodeData = typeof module !== "undefined" && module.exports ? require("./periods.json") : null;
-  var cachedData = nodeData;
+  var cachedData = nodeData || root.KegeBundledPeriods;
   var pendingLoad = null;
 
   function periodFrom(data, campus, unit) {

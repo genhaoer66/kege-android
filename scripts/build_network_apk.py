@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MOCK_APP = ROOT / "android/network_app"
 T04_APP = ROOT / "android/t04_app"
 DIRECT_APP = ROOT / "android/direct_app"
-DIRECT_NATIVE = ["crypto.js", "parse_timetable.js", "session.js", "bridge.js", "direct_session.js", "direct_app.js",
+DIRECT_NATIVE = ["crypto.js", "parse_timetable.js", "session.js", "bridge.js", "direct_session.js", "direct_app.js", "direct_api.js",
                  "parse_html_table.js", "parse_exams.js", "parse_grades.js", "api.js"]
 VPS_APP = ROOT / "android/vps_app"
 USB_APP = ROOT / "android/usb_fixture"
@@ -137,6 +137,7 @@ def build(variant):
     system_ca_only = is_t04 or is_vps or is_direct
     sources = (sorted((DIRECT_APP / "src").rglob("*.java")) +
                [ROOT / "android/network/src/com/kege/snut" / name for name in ("CredentialStore.java", "SnapshotStore.java")]
+               + sorted((ROOT / "android/src").glob("com/kege/snut/CalendarShare*.java"))
                if is_direct else NETWORK_SOURCES + REMINDER_SOURCES)
     native_assets = DIRECT_NATIVE if is_direct else NATIVE_SOURCES
     host = vps_host() if is_vps else ""
@@ -188,12 +189,18 @@ def build(variant):
             shutil.copyfile(ROOT / "web/native/direct.css", assets / "direct.css")
         else:
             write_text(assets / "index.html", network_index(is_t04, is_usb, is_vps))
-        asset_names = ["index.html", "style.css", "direct.css", "data/exams.js", "data/grades.js", "data/timetable.js"] if is_direct else ["index.html", "style.css", "favicon.svg"] if is_t04 else PREVIEW_ASSETS
+        asset_names = ["index.html", "style.css", "direct.css", "app.js", "data/exams.js", "data/grades.js", "data/timetable.js", "data/periods.js", "data/calendar_export.js"] if is_direct else ["index.html", "style.css", "favicon.svg"] if is_t04 else PREVIEW_ASSETS
         for name in asset_names:
             if name not in ("index.html", "direct.css"):
                 destination = assets / name
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(ROOT / "web" / name, destination)
+                if is_direct and name == "data/periods.js":
+                    # 直连 CSP 禁止 fetch；把同一份本机作息表作为脚本数据打包。
+                    periods = json.loads((ROOT / "web/data/periods.json").read_text(encoding="utf-8-sig"))
+                    script = (ROOT / "web/data/periods.js").read_text(encoding="utf-8-sig")
+                    write_text(destination, "globalThis.KegeBundledPeriods = " + json.dumps(periods) + ";\n" + script)
+                else:
+                    shutil.copyfile(ROOT / "web" / name, destination)
         for name in native_assets:
             destination = assets / "native" / name
             destination.parent.mkdir(exist_ok=True)

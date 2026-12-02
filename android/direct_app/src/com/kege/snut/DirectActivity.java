@@ -27,11 +27,13 @@ public final class DirectActivity extends Activity {
         web = new WebView(this);
         web.setImportantForAutofill(WebView.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
         bridge = new DirectNativeBridge(web);
         web.addJavascriptInterface(bridge, "NativeBridge");
+        web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
         web.addJavascriptInterface(new DirectStorage(this), "NativeStorage");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
@@ -41,7 +43,7 @@ public final class DirectActivity extends Activity {
                 if ("GET".equals(request.getMethod()) && "https".equals(uri.getScheme()) &&
                         "kege.invalid".equals(uri.getEncodedAuthority())) {
                     String path = uri.getEncodedPath();
-                    if (path != null && path.matches("/(index\\.html|(?:style|direct)\\.css|native/(crypto|parse_timetable|parse_html_table|parse_exams|parse_grades|api|session|direct_session|direct_app|bridge)\\.js|data/(exams|grades|timetable)\\.js)")) {
+                    if (path != null && path.matches("/(index\\.html|app\\.js|(?:style|direct)\\.css|native/(crypto|parse_timetable|parse_html_table|parse_exams|parse_grades|api|session|direct_session|direct_app|direct_api|bridge)\\.js|data/(exams|grades|timetable|periods|calendar_export)\\.js)")) {
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : "application/javascript";
                         try { return new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1))); }
                         catch (IOException ignored) { }
@@ -53,6 +55,11 @@ public final class DirectActivity extends Activity {
         });
         setContentView(web);
         web.loadUrl(LOCAL + "/index.html");
+    }
+
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("typeof window.closeCourseDetails === 'function' && window.closeCourseDetails()",
+            handled -> { if (!"true".equals(handled)) finish(); });
     }
 
     @Override protected void onDestroy() {
