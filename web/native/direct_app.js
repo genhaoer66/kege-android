@@ -3,7 +3,16 @@
 const $ = (id) => document.getElementById(id);
 const native = globalThis.NativeBridge;
 const storage = globalThis.NativeStorage;
-const session = new KegeDirect.DirectSession({request: KegeBridge.createNativeRequest(),
+const nativeRequest = KegeBridge.createNativeRequest();
+const session = new KegeDirect.DirectSession({request: async (options) => {
+  // 只读取既有阶段标签，不把请求参数、响应或诊断内容用作进度文案。
+  const round = loginRound;
+  if (round?.cancelled) throw new Error();
+  if (round?.step === 1 && /^课表/.test(session.trace[session.trace.length - 1]?.stage || "")) progress(2, "正在读取课表");
+  const response = await nativeRequest(options);
+  if (round?.cancelled) throw new Error();
+  return response;
+},
   authBase: native.authBase(), eamsBase: native.eamsBase(),
   beginRound: () => native.beginRound(), endRound: () => native.endRound(),
   beginExamRound: () => native.beginExamRound(), beginGradeRound: () => native.beginGradeRound(), finishRound: () => native.finishRound()});
@@ -49,24 +58,58 @@ const unpublishedMessage = () => {
 };
 let busy = false;
 let hasCache = false;
-const status = (message, diagnostic = "") => {
-  if (message) $("sync-status").textContent = $("app-sync-status").textContent = message;
+let loginRound = null;
+const status = (message, diagnostic = "", publishToSettings = true) => {
+  if (message) {
+    const line = $("sync-status");
+    line.hidden = false;
+    line.textContent = message;
+    if (publishToSettings) $("app-sync-status").textContent = message;
+  }
   const field = $("sync-diagnostic");
   field.value = diagnostic;
-  field.hidden = !diagnostic;
+  field.hidden = $("login-diagnostic-slot").hidden = !diagnostic;
 };
+function progress(step, message) {
+  loginRound.step = step;
+  const bar = $("sync-progress");
+  bar.dataset.step = String(step);
+  bar.setAttribute("aria-valuenow", String(step));
+  bar.hidden = false;
+  status(`${message} ${step}/3`, "", false);
+}
+function moveProgress(inApp) {
+  const slot = $(inApp ? "app-progress-slot" : "login-progress-slot");
+  slot.append($("direct-progress"));
+  $("app-progress-slot").hidden = !inApp;
+}
+function finishLogin() {
+  if ($("login").hidden && session.active) clearLogin();
+  loginRound = null;
+  busy = false;
+  $("sync-progress").hidden = true;
+  moveProgress(false);
+  controls();
+}
+function beginLogin(message) {
+  busy = true;
+  loginRound = {step: 0, cancelled: false};
+  progress(1, message);
+  controls();
+  return loginRound;
+}
 function controls() {
   const pending = Boolean(session.challenge);
   $("credentials").disabled = busy;
-  $("challenge").hidden = !pending;
+  $("challenge").hidden = !pending || !$("captcha-image").hasAttribute("src");
   $("challenge").disabled = busy || !pending;
   $("submit").disabled = busy;
   examPicker.disabled = $("exam-terms").disabled = $("sync-exams").disabled = $("sync-grades").disabled = $("grade-terms").disabled = busy || session.active;
   gradePicker.disabled = busy;
   $("logout-button").disabled = $("relogin").disabled = $("menu-sync").disabled = busy;
   $("login-back").disabled = busy;
-  $("cancel").hidden = busy || !session.active;
-  $("submit").textContent = busy ? "正在请求学校…" : "登录并同步课表";
+  $("cancel").hidden = !loginRound || loginRound.cancelled;
+  $("direct-form").setAttribute("aria-busy", String(busy && !$("login").hidden));
   if (!pending) $("captcha-image").removeAttribute("src");
 }
 function showPreparation(next, refresh = false) {
@@ -74,10 +117,10 @@ function showPreparation(next, refresh = false) {
   if (next.imageDataUrl) {
     $("captcha-image").src = next.imageDataUrl;
     $("challenge-label").textContent = `图形验证码 · 第 ${next.attempt} / 3 次`;
-    status(next.refreshed || refresh ? "请重新输入验证码。" : "请填写学号、密码和验证码。",
-      session.authResult ? session.diagnostic() : "");
+    if (next.refreshed || refresh) status("请重新输入验证码。", session.authResult ? session.diagnostic() : "");
+    else $("sync-status").hidden = true;
   } else {
-    status(next.refreshed ? "登录页已更新，请再次点击登录。" : "请填写学号和密码。");
+    $("sync-status").hidden = true;
   }
 }
 function clearLogin() {
@@ -87,27 +130,34 @@ function clearLogin() {
 }
 async function prefetch(refresh = false) {
   if (busy || (session.active && !refresh) || $("login").hidden) return;
-  busy = true;
-  controls();
   $("captcha").value = "";
   $("captcha-image").removeAttribute("src");
-  status("正在预取学校登录页；不会发送学号或密码。");
-  try { showPreparation(await session.prefetch({refresh, requireCaptcha: refresh}), refresh); }
-  catch (reason) {
-    status(reason instanceof KegeSession.SessionError ? reason.message : "无法预取学校登录页。", session.diagnostic());
+  const round = beginLogin(refresh ? "正在更换图片" : "正在准备登录");
+  try {
+    const next = await session.prefetch({refresh, requireCaptcha: refresh});
+    if (!round.cancelled) showPreparation(next, refresh);
+  } catch (reason) {
+    if (!round.cancelled) status(reason instanceof KegeSession.SessionError ? reason.message : "无法预取学校登录页。", session.diagnostic());
   } finally {
-    busy = false;
-    if ($("login").hidden && session.active) clearLogin();
-    controls();
+    finishLogin();
     if (refresh && session.challenge) $("captcha").focus();
   }
 }
+$("risk-toggle").onclick = () => {
+  const details = $("risk-details");
+  details.hidden = !details.hidden;
+  $("risk-toggle").setAttribute("aria-expanded", String(!details.hidden));
+  $("risk-toggle").textContent = details.hidden ? "了解详情" : "收起详情";
+};
 $("refresh-captcha").onclick = () => prefetch(true);
 function showLogin() {
   if (busy) return;
   ["boot", "fatal", "app"].forEach((id) => { $(id).hidden = true; });
   $("boot").setAttribute("aria-busy", "false");
   $("login").hidden = false;
+  $("risk-details").hidden = true;
+  $("risk-toggle").setAttribute("aria-expanded", "false");
+  $("risk-toggle").textContent = "了解详情";
   $("login-diagnostic-slot").append($("sync-diagnostic"));
   $("login-back").hidden = !hasCache && KegeApi.handle("/api/timetable").status !== 200;
   try {
@@ -130,6 +180,7 @@ window.KegeDirectViews = {
 $("login-back").onclick = () => {
   clearLogin();
   $("direct-form").reset();
+  status("");
   $("settings-diagnostic-slot").append($("sync-diagnostic"));
   window.KegeAppReload();
 };
@@ -137,12 +188,11 @@ $("direct-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
   const remember = $("remember").checked;
-  busy = true;
-  controls();
-  status("正在同步；请求之间至少间隔 3 秒。");
+  const round = beginLogin("正在验证登录");
   try {
     if (!remember && !storage.clearCredentials()) throw new Error();
     const next = await session.start($("username").value.trim(), $("password").value, $("captcha").value);
+    if (round.cancelled) return;
     if (!next.snapshot) {
       showPreparation(next);
       return;
@@ -156,21 +206,22 @@ $("direct-form").addEventListener("submit", async (event) => {
       hasCache = true;
       $("settings-diagnostic-slot").append($("sync-diagnostic"));
       const settings = KegeApi.handle("/api/settings", {selectedSemesterId: value.semesterId}, "POST");
-      window.KegeAppReload(settings.status === 200 ? undefined : value.semesterId);
+      moveProgress(true);
+      await window.KegeAppReload(settings.status === 200 ? undefined : value.semesterId);
+      if (!$("app").hidden) $("course-entry").focus({preventScroll: true});
     }
-    // Chain the current-term exams and grades on the retained session. A failed step never undoes the
-    // saved timetable; rate limits or an expired session stop the chain so the school is not hit again.
-    status("课表已保存，正在继续同步考试和成绩…");
-    if (await syncExams("current") !== "stop") await syncGrades("current");
+    // 已保存的课表直接展示；后续同步失败或取消不回滚课表。
+    if (round.cancelled) return;
+    progress(3, "正在同步考试和成绩");
+    if (await syncExams("current") !== "stop" && !round.cancelled) await syncGrades("current");
+    if (round.cancelled) return;
     status(!saved ? "已读取课表，但未能写入本机缓存。" : !credentialsSaved ? "课表已保存，但未能记住登录信息。" : "课表同步完成；考试和成绩请查看各自的状态。");
   } catch (reason) {
     $("password").value = $("captcha").value = "";
-    status(reason instanceof KegeSession.SessionError ? reason.message : "同步或本机存储失败，未用异常响应覆盖缓存。",
+    if (!round.cancelled) status(reason instanceof KegeSession.SessionError ? reason.message : "同步或本机存储失败，未用异常响应覆盖缓存。",
       session.diagnostic());
   } finally {
-    busy = false;
-    if ($("login").hidden && session.active) clearLogin();
-    controls();
+    finishLogin();
     if (session.challenge) $("captcha").focus();
   }
 });
@@ -195,6 +246,10 @@ $("exam-terms").onclick = async () => {
 // Shared by the manual button and the post-login chain. Returns "ok", "stop" (rate limit / expired
 // session: do not keep calling the school) or "failed" (the next step may still run).
 const stopsChain = (reason) => ["RATE_LIMITED", "AUTH_REQUIRED"].includes(reason?.code);
+// 会话失效或未授权时，统一引导用户到设置页重新登录；其他失败保留原提示。
+const RELOGIN_HINT = "请在设置页面重新登陆账号并同步";
+const failureText = (reason, fallback) => reason?.code === "AUTH_REQUIRED" ? RELOGIN_HINT :
+  reason instanceof KegeSession.SessionError ? reason.message : fallback;
 async function syncExams(value) {
   examStatus("正在同步，请稍候；为避免被学校限流，请求之间会间隔几秒。");
   try {
@@ -203,7 +258,8 @@ async function syncExams(value) {
     return "ok";
   } catch (reason) {
     api.markCached();
-    examStatus(reason instanceof KegeSession.SessionError ? reason.message : "考试同步失败，已保留本机已有的考试安排。", session.diagnostic());
+    if (loginRound?.cancelled) { examStatus("本轮同步已取消。"); return "stop"; }
+    examStatus(failureText(reason, "考试同步失败，已保留本机已有的考试安排。"), session.diagnostic());
     return stopsChain(reason) ? "stop" : "failed";
   } finally {
     if ($("exam-entry").open) await examView.enter();
@@ -255,7 +311,8 @@ async function syncGrades(value) {
     } else gradeStatus("成绩已同步并保存到本机。");
     return "ok";
   } catch (reason) {
-    gradeStatus(reason instanceof KegeSession.SessionError ? reason.message : "成绩同步失败，已保留本机已有的成绩。", session.diagnostic());
+    if (loginRound?.cancelled) { gradeStatus("本轮同步已取消。"); return "stop"; }
+    gradeStatus(failureText(reason, "成绩同步失败，已保留本机已有的成绩。"), session.diagnostic());
     return stopsChain(reason) ? "stop" : "failed";
   } finally {
     if ($("grade-entry").open) await gradeView.enter();
@@ -268,7 +325,14 @@ $("sync-grades").onclick = async () => {
   try { await syncGrades(gradePicker.value); }
   finally { busy = false; controls(); }
 };
-$("cancel").onclick = () => { clearLogin(); status("本轮同步已取消。"); };
+$("cancel").onclick = () => {
+  if (!loginRound || loginRound.cancelled) return;
+  loginRound.cancelled = true;
+  clearLogin();
+  $("sync-progress").hidden = true;
+  status("本轮同步已取消。");
+  ($("login").hidden ? $("course-entry") : $("direct-title")).focus();
+};
 window.KegeDirectLogout = () => {
   if (busy) return {status: 409, body: {error: "请等待同步结束后再退出。"}};
   session.stop();

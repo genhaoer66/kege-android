@@ -461,7 +461,7 @@ test("direct grade logout clears the session, fresh grade state and all persiste
   const nodes = new Map();
   const get = (id) => {
     if (!nodes.has(id)) nodes.set(id, {hidden: true, labels: [{}], classList: {}, addEventListener() {},
-      replaceChildren() {}, removeAttribute() {}, reset() {}});
+      replaceChildren() {}, removeAttribute() {}, setAttribute() {}, hasAttribute() { return false; }, reset() {}});
     return nodes.get(id);
   };
   const hooks = {};

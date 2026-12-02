@@ -3,9 +3,10 @@
   var VIEW_KEY = "snut.view";
   var examView = null, gradeView = null;
   var direct = !!window.KegeDirectEnabled;
+  var directCalendar = window.KegeDirectCalendar;
   var vpsExams = !direct && !!window.KegeApi && new URLSearchParams(window.location.search).get("vps") === "1";
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-  var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, section: "course", courseScroll: 0, courseTimes: new Map(), settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null};
+  var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, section: "course", courseScroll: 0, courseTimes: new Map(), unitTimes: new Map(), settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null};
   var POEMS = [
     ["白日依山尽，黄河入海流。", "王之涣《登鹳雀楼》"],
     ["欲穷千里目，更上一层楼。", "王之涣《登鹳雀楼》"],
@@ -106,15 +107,23 @@
     return new Date(+parts[0], +parts[1] - 1, +parts[2]);
   }
   function dayNumber(date) {
+    if (direct) return Math.floor(date.getTime() / 86400000);
     return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
   }
   function weekdayIndex(date) {
-    return (date.getDay() + 6) % 7;
+    return ((direct ? date.getUTCDay() : date.getDay()) + 6) % 7;
   }
   function weekOf(date, startIso) {
     return window.KegeTimetableData ? window.KegeTimetableData.weekOf(date, startIso) : null;
   }
   function weekDates(week, startIso, anchorDate, anchorWeek) {
+    if (direct) {
+      if (!startIso) return null;
+      return Array.from({length: 7}, function (_, day) {
+        var iso = directCalendar.shiftIsoDate(startIso, (week - 1) * 7 + day);
+        return Number(iso.slice(5, 7)) + "/" + Number(iso.slice(8, 10));
+      });
+    }
     return window.KegeTimetableData ? window.KegeTimetableData.datesForWeek(week, startIso, anchorDate, anchorWeek) : null;
   }
   function hueOf(name) {
@@ -171,7 +180,7 @@
     return null;
   }
   function todayDate() {
-    if (direct) return parseDate(new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10));
+    if (direct) return new Date(directCalendar.todayInBeijing(new Date()) + "T00:00:00Z");
     if (!state.todayIso) return new Date();
     if (state.data.demo) return parseDate(state.todayIso);
     // 沿用服务端日期；回到前台时补上页面打开后经过的日历天数。
@@ -181,6 +190,7 @@
     return date;
   }
   function effectiveWeek() {
+    if (direct) return directCalendar.weekFromStart(directCalendar.todayInBeijing(new Date()), state.data.semester_start);
     if (state.currentWeek === null) return null;
     var elapsed = dayNumber(todayDate()) - dayNumber(state.anchorDate);
     return state.currentWeek + Math.floor((weekdayIndex(state.anchorDate) + elapsed) / 7);
@@ -347,7 +357,6 @@
     state.todayIso = data.server_today || "";
     state.localDay = dayNumber(new Date());
     state.anchorDate = todayDate();
-    if (direct) state.settings.semesterStarts[currentSemesterKey()] = data.semester_start;
     applySemesterStart();
     state.week = boundedWeek(state.currentWeek || 1, totalWeeks());
     state.renderedWeek = state.currentWeek;
@@ -382,8 +391,8 @@
     var starts = state.settings && state.settings.semesterStarts || {};
     var saved = starts[key];
     if (direct) {
-      state.data.semester_start = saved || null;
-      state.currentWeek = weekOf(todayDate(), state.data.semester_start);
+      // 直连接口已区分手改、校方日期与估算；不要把生效日期反写到设置。
+      state.currentWeek = effectiveWeek();
       return;
     }
     state.data.semester_start = saved || state.originalSemesterStart || null;
@@ -407,11 +416,13 @@
   function renderToday() {
     var date = todayDate(), day = weekdayIndex(date), week = effectiveWeek();
     var courses = week !== null ? coursesOn(day, week) : [];
-    $("today-date").textContent = (date.getMonth() + 1) + "月" + date.getDate() + "日 星期" + WEEKDAYS[day] + (week !== null ? " · 第 " + week + " 周" : "");
+    $("today-date").textContent = ((direct ? date.getUTCMonth() : date.getMonth()) + 1) + "月" + (direct ? date.getUTCDate() : date.getDate()) + "日 星期" + WEEKDAYS[day] + (week !== null ? " · 第 " + week + " 周" : "");
     $("today-title").textContent = week === null ? "本学期课表已准备好" : courses.length ? "今天 " + courses.length + " 门课" : day >= 5 ? "周末，好好休息" : "今天没有课";
     var list = $("today-list"); list.textContent = "";
     if (week === null) {
-      list.appendChild(node("p", "notice", "尚未配置本学期第一周日期，暂时无法按教学周过滤。")); return;
+      list.appendChild(node("p", "notice", direct && state.data.semester_start
+        ? "还未到本学期第一周（" + state.data.semester_start + "），可先查看整周课表。"
+        : "尚未配置本学期第一周日期，暂时无法按教学周过滤。")); return;
     }
     if (!courses.length) {
       var empty = node("div", "empty-card");
@@ -424,7 +435,6 @@
     }
     courses.forEach(function (course) {
       var card = courseButton(course, "course", week);
-      markCourseTime(card, course, week);
       var time = node("span", "course-time");
       time.appendChild(node("strong", null, unitText(course) + "节"));
       if (window.KegePeriods && course.units.length) {
@@ -436,28 +446,49 @@
       body.appendChild(node("span", "course-name", course.name));
       var room = node("span", "course-room"); room.appendChild(icon("pin")); room.appendChild(node("span", null, course.room || "教室待定")); body.appendChild(room);
       body.appendChild(node("span", "course-teacher", course.teachers || "教师待定"));
+      var live = node("span", "course-live-label", "正在上课"); live.hidden = true;
+      body.appendChild(live);
       card.appendChild(time); card.appendChild(body); list.appendChild(card);
+      markCourseTime(card, course, week);
     });
   }
   function markCourseTime(button, course, week) {
     if (!state.courseTimes.has(button)) state.courseTimes.set(button, [button, course, week]);
-    button.classList.remove("is-past", "is-live");
+    function setTimeState(past, live) {
+      button.classList.toggle("is-past", past);
+      button.classList.toggle("is-live", live);
+      if (live) button.setAttribute("aria-current", "time");
+      else button.removeAttribute("aria-current");
+      var tag = button.querySelector(".course-live-label");
+      if (tag) tag.hidden = !live;
+    }
     var current = effectiveWeek();
-    if (current === null) return;
     var today = weekdayIndex(todayDate());
-    if (week < current || (week === current && course.day < today)) button.classList.add("is-past");
-    if (week !== current || course.day !== today || state.data.demo || !window.KegePeriods) return;
+    if (week !== current || course.day !== today || state.data.demo || !window.KegePeriods) {
+      setTimeState(current !== null && (week < current || (week === current && course.day < today)), false);
+      return;
+    }
     var campus = state.settings && state.settings.campus || "south";
     Promise.all(course.units.map(function (unit) { return window.KegePeriods.getPeriod(campus, unit); })).then(function (periods) {
       var available = periods.filter(Boolean);
       if (!available.length) return;
       var clock = new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16);
-      if (available.every(function (period) { return clock >= period.end; })) button.classList.add("is-past");
-      else if (available.some(function (period) { return clock >= period.start && clock < period.end; })) button.classList.add("is-live");
+      setTimeState(available.every(function (period) { return clock >= period.end; }),
+        available.some(function (period) { return clock >= period.start && clock < period.end; }));
     }).catch(function () { /* 作息表不可用时不标注上课状态。 */ });
   }
-  function gridMinWidth(dayCount) {
-    return 24 + dayCount * 56 + (dayCount + 1) * 2;
+  function updateCurrentUnit(rowhead, period, week) {
+    var clock = new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16);
+    var live = week === effectiveWeek() && !state.data.demo && clock >= period.start && clock < period.end;
+    rowhead.classList.toggle("is-current-unit", live);
+    if (live) rowhead.setAttribute("aria-current", "time");
+    else rowhead.removeAttribute("aria-current");
+    var mark = rowhead.querySelector(".current-unit-mark");
+    if (!mark) {
+      mark = node("span", "current-unit-mark", "▸"); mark.setAttribute("aria-hidden", "true");
+      rowhead.appendChild(mark);
+    }
+    mark.hidden = !live;
   }
   function renderWeek() {
     var week = state.week, current = effectiveWeek();
@@ -475,10 +506,8 @@
     var common = Object.keys(rooms).sort(function (a,b) { return rooms[b] - rooms[a]; })[0] || "—";
     $("week-summary").textContent = courses.length ? courses.length + " 次课 · " + Object.keys(days).length + " 天 · 常在 " + common : "这周没有常规课";
     var dayCount = 7;
-    var table = $("grid"); table.textContent = "";
+    var table = $("grid"); table.textContent = ""; state.unitTimes.clear();
     table.classList.toggle("has-weekend", dayCount > 5);
-    // 节次列也占一个间隙，补足 table 两侧的 border-spacing。
-    table.style.minWidth = dayCount > 5 ? (gridMinWidth(dayCount) + 2) + "px" : "";
     table.appendChild(node("caption", "sr-only", "第 " + week + " 周课表"));
     var colgroup = node("colgroup"); colgroup.appendChild(node("col", "unit-col"));
     for (var c = 0; c < dayCount; c++) colgroup.appendChild(node("col", c >= 5 ? "weekend-column" : ""));
@@ -488,7 +517,9 @@
     var today = weekdayIndex(todayDate());
     for (var day = 0; day < dayCount; day++) {
       var th = node("th", (week === current && day === today ? "is-today " : "") + (day >= 5 ? "weekend-column" : "")); th.setAttribute("scope", "col");
-      th.appendChild(node("span", null, "周" + WEEKDAYS[day]));
+      var isToday = week === current && day === today;
+      if (isToday) th.setAttribute("aria-current", "date");
+      th.appendChild(node("span", null, isToday ? "今天" : "周" + WEEKDAYS[day]));
       if (dates) th.appendChild(node("span", "grid-date", dates[day]));
       th.appendChild(node("span", "grid-load", loads[day] ? loads[day] + "节" : "—")); header.appendChild(th);
     }
@@ -499,13 +530,15 @@
     var tbody = node("tbody");
     for (let unit = 0; unit < state.data.unit_count; unit++) {
       var tr = node("tr", [1,3,5,7].indexOf(unit) !== -1 ? "unit-divider" : "");
-      var rowhead = node("th", null, String(unit + 1)); rowhead.setAttribute("scope", "row");
+      let rowhead = node("th", null, String(unit + 1)); rowhead.setAttribute("scope", "row");
       if (window.KegePeriods && state.settings) {
         var campus = state.settings.campus || "south";
         window.KegePeriods.getPeriod(campus, unit).then(function (period) {
           if (!period || !period.start) return;
           var label = "第" + (unit + 1) + "节 · " + period.label + " " + period.start + "–" + period.end;
           rowhead.title = label; rowhead.setAttribute("aria-label", label);
+          if (rowhead.isConnected) state.unitTimes.set(rowhead, [rowhead, period, week]);
+          updateCurrentUnit(rowhead, period, week);
         });
       }
       tr.appendChild(rowhead);
@@ -519,7 +552,7 @@
           td.rowSpan = span;
           var block = courseButton(course, "grid-course" + (span === 1 ? " single" : ""), week);
           markCourseTime(block, course, week);
-          block.style.height = "calc(var(--row-h) * " + span + " + " + ((span - 1) * 2) + "px)";
+          block.dataset.span = String(span);
           block.appendChild(node("span", "grid-name", course.name)); block.appendChild(node("span", "grid-room", course.room || "教室待定")); td.appendChild(block);
         }
         tr.appendChild(td);
@@ -567,43 +600,148 @@
       footer.appendChild(node("span", null, "虚构课表 · 非实际排课"));
       return;
     }
-    var status = window.KegeTimetableData.snapshotStatus(state.data, todayDate());
+    var status;
+    if (direct && state.data.updated_at) {
+      var updated = new Date(state.data.updated_at);
+      var old = directCalendar.todayInBeijing(updated) !== directCalendar.todayInBeijing(new Date());
+      status = {warning: old || state.data.stale, label: (state.data.stale ? "正在显示本机缓存 · 上次更新：" : "课表更新于 ") +
+        formatBeijingTime(updated) + (old ? "（非今日）" : "")};
+    } else status = window.KegeTimetableData.snapshotStatus(state.data, todayDate());
     footer.appendChild(node("span", status.warning ? "warning" : "", status.label));
-    var week = effectiveWeek(); footer.appendChild(node("span", null, week !== null ? "本学期第 " + week + " 周" : "未配置开学日期"));
-    if (state.todayIso && dayNumber(new Date()) !== dayNumber(todayDate())) {
+    var week = effectiveWeek(); footer.appendChild(node("span", null, week !== null ? "本学期第 " + week + " 周" : state.data.semester_start ? "尚未开学" : "未配置开学日期"));
+    if (!direct && state.todayIso && dayNumber(new Date()) !== dayNumber(todayDate())) {
       var date = todayDate();
       var iso = date.getFullYear() + "-" + ("0" + (date.getMonth() + 1)).slice(-2) + "-" + ("0" + date.getDate()).slice(-2);
       footer.appendChild(node("span", "warning", "本机日期与服务器不一致（服务器 " + iso + "）"));
     }
   }
+  function formatBeijingTime(date) {
+    return new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hourCycle: "h23"}).format(date);
+  }
   function renderDrawingTitle() {
     $("drawing-term").textContent = state.data.semesterLabel || state.data.semester || state.data.semesterId || "未提供";
-    $("drawing-date").textContent = state.data.updated_ts ? new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short", hourCycle: "h23"}).format(new Date(state.data.updated_ts * 1000)) : "未提供";
+    var updated = state.data.updated_ts ? formatBeijingTime(new Date(state.data.updated_ts * 1000)) : "";
+    $("drawing-date").textContent = updated || "未提供";
+    $("account-summary").textContent = direct && !state.data.demo && updated ?
+      "课表上次同步：" + updated : "重新登录、退出登录并清除";
+  }
+  function currentMenu() {
+    if (state.section === "course" || direct && (state.section === "exam" || state.section === "grade")) {
+      return $(state.section + "-menu");
+    }
+    return null;
   }
   function closeMenu(restore) {
-    if ($("course-menu").hidden) return;
-    $("course-menu").hidden = true;
+    var menu = currentMenu();
+    if (!menu || menu.hidden) return false;
+    menu.hidden = true;
     $("more-options").setAttribute("aria-expanded", "false");
     if (restore) $("more-options").focus();
+    return true;
   }
-  function menuItems() {
-    return Array.from($("course-menu").querySelectorAll('[role="menuitem"]')).filter(function (item) {
+  function menuItems(menu) {
+    return Array.from(menu.querySelectorAll('[role="menuitem"]')).filter(function (item) {
       return !item.hidden && !item.disabled;
     });
   }
   function openMenu(last) {
-    $("menu-week").disabled = effectiveWeek() === null;
-    $("course-menu").hidden = false;
+    var menu = currentMenu();
+    if (!menu) return;
+    if (state.section === "course") $("menu-week").disabled = effectiveWeek() === null;
+    menu.hidden = false;
     $("more-options").setAttribute("aria-expanded", "true");
-    var items = menuItems();
-    items[last ? items.length - 1 : 0].focus();
+    var items = menuItems(menu);
+    // 同步期间所有菜单项都可能禁用；菜单本身仍可获焦并响应 Esc。
+    (items[last ? items.length - 1 : 0] || menu).focus();
   }
-  function applyTheme(theme) {
-    var paper = theme === "paper";
-    if (paper) document.documentElement.dataset.theme = "paper";
-    else delete document.documentElement.dataset.theme;
-    $("theme-select").value = paper ? "paper" : "blueprint";
-    document.querySelector('meta[name="theme-color"]').content = paper ? "#F2F6FC" : "#17407F";
+  var settingsRow = null;
+  function openSettingsSubpage(row) {
+    settingsRow = row;
+    var panel = $(row.dataset.settingsTarget);
+    var title = panel.getAttribute("aria-labelledby");
+    $("settings-overview").hidden = true;
+    panel.hidden = false;
+    $("settings-page").setAttribute("aria-labelledby", title);
+    window.scrollTo(0, 0);
+    $(title).focus({preventScroll: true});
+  }
+  function resetSettingsSubpage(focusRow) {
+    if (!settingsRow) return false;
+    var row = settingsRow;
+    settingsRow = null;
+    $(row.dataset.settingsTarget).hidden = true;
+    $("settings-overview").hidden = false;
+    $("settings-page").setAttribute("aria-labelledby", "settings-title");
+    if (focusRow) row.focus();
+    return true;
+  }
+  function bindThemeOptions() {
+    var options = Array.from($("theme-options").querySelectorAll('[role="radio"]'));
+    function apply(option, persist) {
+      var root = document.documentElement;
+      root.dataset.theme = option.dataset.theme;
+      options.forEach(function (item) {
+        item.setAttribute("aria-checked", String(item === option));
+        item.tabIndex = item === option ? 0 : -1;
+      });
+      $("theme-summary").textContent = option.textContent.trim();
+      document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--bg").trim();
+      if (persist) writeStored("kege.theme", option.dataset.theme);
+    }
+    var saved = readStored("kege.theme", "blueprint");
+    apply(options.find(function (item) { return item.dataset.theme === saved; }) || options[0], false);
+    options.forEach(function (option, index) {
+      option.addEventListener("click", function () { apply(option, true); });
+      option.addEventListener("keydown", function (event) {
+        var offset = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[event.key];
+        if (!offset) return;
+        event.preventDefault();
+        var next = options[(index + offset + options.length) % options.length];
+        apply(next, true); next.focus();
+      });
+    });
+  }
+  function setEstimateExpanded(expanded) {
+    $("semester-adjust").setAttribute("aria-expanded", String(expanded));
+    $("semester-adjustments").hidden = !expanded;
+    if (!expanded) $("semester-adjust-error").hidden = true;
+  }
+  function renderSemesterEstimate() {
+    var show = state.section === "course" && state.data && state.data.semester_start_source === "estimate";
+    $("semester-estimate").hidden = !show;
+    if (!show) { setEstimateExpanded(false); return; }
+    var message = "起始日按 " + (state.data.semester_start_anchor === "03-01" ? "3" : "9") + " 月 1 日估算";
+    var text = $("semester-estimate-text");
+    if (text.textContent !== message) text.textContent = message;
+  }
+  function shiftSemesterStart(days) {
+    if (!direct || state.estimateSaving || !state.data || state.data.semester_start_source !== "estimate") return;
+    var data = state.data, key = currentSemesterKey();
+    var start = directCalendar.shiftIsoDate(data.semester_start, days);
+    var buttons = [$("semester-minus"), $("semester-plus"), $("semester-adjust-settings")];
+    state.estimateSaving = true;
+    buttons.forEach(function (button) { button.disabled = true; });
+    $("semester-adjust-error").hidden = true;
+    api("/api/settings", null, "GET").then(function (result) {
+      if (result.status !== 200 || state.data !== data) throw new Error();
+      var starts = Object.assign({}, result.body.semesterStarts);
+      starts[key] = start;
+      return api("/api/settings", {semesterStarts: starts}, "POST");
+    }).then(function (result) {
+      if (result.status !== 200) throw new Error();
+      if (state.data !== data) return;
+      state.settings = result.body;
+      data.semester_start = start;
+      data.semester_start_source = "user";
+      data.semester_start_anchor = null;
+      updateSemesterStart(); render();
+      if (state.section === "course") $("more-options").focus();
+    }).catch(function () {
+      if (state.data === data && !$("semester-adjustments").hidden) $("semester-adjust-error").hidden = false;
+    }).finally(function () {
+      state.estimateSaving = false;
+      buttons.forEach(function (button) { button.disabled = false; });
+    });
   }
   function openSettings() {
     var request = ++state.settingsRequest;
@@ -634,12 +772,9 @@
         if (!state.semesters.some(function (item) { return item.id === selected; })) selected = state.semesters[0].id;
         select.value = selected; select.disabled = false;
       }
-      var key = select.disabled ? currentSemesterKey() : select.value;
-      $("semester-start").value = (state.settings.semesterStarts || {})[key] || (key === currentSemesterKey() ? state.data.semester_start || "" : "");
-      $("semester-start").disabled = false;
       $("campus-select").value = result.body.campus;
       $("campus-select").disabled = false;
-      $("settings-save").disabled = false;
+      readSemesterStart(select.disabled ? currentSemesterKey() : select.value);
     }).catch(function (error) {
       if (request !== state.settingsRequest) return;
       var message = "设置读取失败，请稍后重试";
@@ -647,9 +782,41 @@
       $("settings-error").hidden = false;
     });
   }
+  function readSemesterStart(key) {
+    var input = $("semester-start"), save = $("settings-save");
+    var request = ++state.settingsRequest;
+    input.disabled = save.disabled = true;
+    $("settings-error").hidden = true;
+    function fill(value) {
+      input.value = state.semesterStartBaseline = value || "";
+      input.disabled = save.disabled = false;
+    }
+    if (key === currentSemesterKey()) { fill(state.data.semester_start); return; }
+    if (!direct) { fill((state.settings.semesterStarts || {})[key]); return; }
+    // 只读取已缓存的学期；显示该学期的生效日期，不把估算写到用户设置。
+    api("/api/timetable?semesterId=" + encodeURIComponent(key) + "&cached=1", null, "GET").then(function (result) {
+      if (request !== state.settingsRequest) return;
+      if (result.status === 200) fill(result.body.semester_start);
+      else throw new Error();
+    }).catch(function () {
+      if (request !== state.settingsRequest) return;
+      var error = $("settings-error");
+      error.textContent = "未能读取该学期的本机课表。";
+      error.hidden = false;
+    });
+  }
   var sections = {course: "course-layout", exam: "exam-page", grade: "grade-page", settings: "settings-page"};
   function showSection(section, focus) {
-    if (state.section === section || $(section + "-entry").hidden) return false;
+    if ($(section + "-entry").hidden) return false;
+    if (state.section === section) {
+      if (section !== "settings" || !resetSettingsSubpage(false)) return false;
+      if (focus) {
+        window.scrollTo(0, 0);
+        $("settings-title").focus({preventScroll: true});
+      }
+      return true;
+    }
+    if (state.section === "settings") resetSettingsSubpage(false);
     if (state.section === "course") state.courseScroll = window.scrollY;
     if (state.section === "exam") examView.leave();
     if (state.section === "grade") gradeView.leave();
@@ -679,8 +846,11 @@
     var starts = Object.assign({}, state.settings && state.settings.semesterStarts || {});
     var semesterId = $("semester-select").disabled ? null : $("semester-select").value;
     var key = semesterId || currentSemesterKey();
-    if ($("semester-start").value) starts[key] = $("semester-start").value;
-    else delete starts[key];
+    var value = $("semester-start").value;
+    if (!direct || value !== state.semesterStartBaseline) {
+      if (value) starts[key] = value;
+      else delete starts[key];
+    }
     api("/api/settings", {campus: $("campus-select").value, semesterStarts: starts, selectedSemesterId: semesterId}, "POST").then(function (result) {
       if (result.status !== 200) {
         if (request !== state.settingsRequest) return;
@@ -692,8 +862,8 @@
       }
       state.settings = result.body;
       if (request === state.settingsRequest) $("timetable-settings").close();
-      if (semesterId && semesterId !== currentSemesterKey()) {
-        api("/api/timetable?semesterId=" + encodeURIComponent(semesterId) + "&cached=1", null, "GET").then(function (table) {
+      if (direct || (semesterId && semesterId !== currentSemesterKey())) {
+        api("/api/timetable?semesterId=" + encodeURIComponent(semesterId || key) + "&cached=1", null, "GET").then(function (table) {
           if (table.status === 200) start(table.body);
         });
       } else { updateSemesterStart(); render(); }
@@ -708,7 +878,10 @@
   function renderTabs() {
     var desktop = window.matchMedia("(min-width: 1024px)").matches;
     var detail = state.section !== "course";
-    $("course-options").hidden = detail;
+    var menu = currentMenu();
+    $("course-options").hidden = !menu;
+    if (menu) $("more-options").setAttribute("aria-controls", menu.id);
+    else $("more-options").removeAttribute("aria-controls");
     $("view-tabs").hidden = desktop || detail;
     ["today", "week"].forEach(function (view) {
       var selected = state.view === view;
@@ -717,7 +890,7 @@
       $("pane-" + view).hidden = !desktop && !selected;
       $("pane-" + view).setAttribute("role", desktop ? "region" : "tabpanel");
     });
-    renderGridHint();
+    renderGridHint(); renderSemesterEstimate();
   }
   function render() {
     state.renderedDay = dayNumber(todayDate());
@@ -752,7 +925,7 @@
       row.setAttribute("data-tone", String(hueOf(meeting.name)));
       row.appendChild(node("span", null, "周" + WEEKDAYS[meeting.day])); row.appendChild(node("span", null, "第 " + unitText(meeting) + " 节")); row.appendChild(node("span", null, meeting.room || "待定")); list.appendChild(row);
     });
-    sheet.hidden = false; document.body.style.overflow = "hidden";
+    sheet.hidden = false; document.body.classList.add("sheet-open");
     $("sheet-close").focus();
     $("app").setAttribute("aria-hidden", "true");
     // inert 在旧微信中可能不可用，另有 Tab 循环和 focusin 兜底。
@@ -764,13 +937,13 @@
     var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     state.closing = setTimeout(function () {
       $("sheet").hidden = true; $("sheet").classList.remove("closing");
-      document.body.style.overflow = ""; $("app").inert = false; $("app").removeAttribute("aria-hidden");
+      document.body.classList.remove("sheet-open"); $("app").inert = false; $("app").removeAttribute("aria-hidden");
       if (state.trigger && document.documentElement.contains(state.trigger)) state.trigger.focus();
     }, reduced ? 0 : 160);
   }
   function bindEvents() {
     window.closeCourseDetails = function () {
-      if (!$("course-menu").hidden) { closeMenu(true); return true; }
+      if (closeMenu(true)) return true;
       if ($("timetable-settings").open) { $("timetable-settings").close(); return true; }
       if (direct && !$("login").hidden && !$("login-back").hidden && !$("login-back").disabled) { $("login-back").click(); return true; }
       if (!$("logout-dialog").hidden) {
@@ -786,35 +959,63 @@
       return true;
     };
     $("fatal-retry").addEventListener("click", function () { boot(); });
-    var more = $("more-options"), menu = $("course-menu"), settingsDialog = $("timetable-settings");
+    var more = $("more-options"), menus = $("course-options"), settingsDialog = $("timetable-settings");
     $("menu-sync").hidden = typeof window.KegeDirectSync !== "function";
-    more.addEventListener("click", function () { if (menu.hidden) openMenu(false); else closeMenu(true); });
+    more.addEventListener("click", function () { if (!closeMenu(true)) openMenu(false); });
     more.addEventListener("keydown", function (event) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault(); openMenu(event.key === "ArrowUp");
       }
     });
-    menu.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") { event.preventDefault(); closeMenu(true); return; }
-      if (event.key === "Tab") { closeMenu(true); return; }
-      var items = menuItems(), index = items.indexOf(document.activeElement);
-      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-      event.preventDefault();
-      var next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
-        (index + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
-      items[next].focus();
+    menus.querySelectorAll('[role="menu"]').forEach(function (menu) {
+      menu.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") { event.preventDefault(); closeMenu(true); return; }
+        if (event.key === "Tab") { closeMenu(true); return; }
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        var items = menuItems(menu), index = items.indexOf(document.activeElement);
+        if (!items.length) return;
+        var next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
+          event.key === "ArrowUp" ? (index <= 0 ? items.length - 1 : index - 1) : (index + 1) % items.length;
+        items[next].focus();
+      });
+      // 先关菜单并恢复焦点，再执行原按钮回调（含直连同步）。
+      menu.addEventListener("click", function (event) {
+        var item = event.target.closest('[role="menuitem"]');
+        if (item && !item.disabled) closeMenu(true);
+      }, true);
     });
     document.addEventListener("click", function (event) {
-      if (!$("course-options").contains(event.target)) closeMenu(menu.contains(document.activeElement));
+      var menu = currentMenu();
+      if (menu && !menu.hidden && !menus.contains(event.target)) {
+        closeMenu(menu.contains(document.activeElement) || document.activeElement === document.body);
+      }
     });
-    $("menu-export").onclick = function () { closeMenu(true); exportCalendar($("menu-export")); };
-    $("menu-settings").onclick = function () { closeMenu(true); settingsDialog.showModal(); openSettings(); };
-    $("menu-sync").onclick = function () { closeMenu(true); if (window.KegeDirectSync) window.KegeDirectSync(); };
-    $("menu-week").onclick = function () { closeMenu(true); resetWeek(); changeView("week", false); };
-    settingsDialog.addEventListener("close", function () { ++state.settingsRequest; more.focus(); });
-    applyTheme(readStored("kege.theme", "blueprint"));
-    $("theme-select").onchange = function () { applyTheme(this.value); writeStored("kege.theme", this.value); };
-    $("account-settings").hidden = !window.KegeApi;
+    $("menu-export").onclick = function () { exportCalendar($("menu-export")); };
+    function showTimetableSettings(trigger) {
+      state.settingsTrigger = trigger;
+      settingsDialog.showModal(); openSettings();
+    }
+    $("menu-settings").onclick = function () { showTimetableSettings(more); };
+    $("semester-adjust").onclick = function () { setEstimateExpanded($("semester-adjustments").hidden); };
+    $("semester-minus").onclick = function () { shiftSemesterStart(-7); };
+    $("semester-plus").onclick = function () { shiftSemesterStart(7); };
+    $("semester-adjust-settings").onclick = function () { showTimetableSettings(this); };
+    $("menu-sync").onclick = function () { if (window.KegeDirectSync) window.KegeDirectSync(); };
+    $("menu-week").onclick = function () { resetWeek(); changeView("week", false); };
+    settingsDialog.addEventListener("close", function () {
+      ++state.settingsRequest;
+      var trigger = state.settingsTrigger;
+      (trigger && !trigger.closest("[hidden]") ? trigger : more).focus();
+    });
+    bindThemeOptions();
+    $("settings-page").querySelectorAll("[data-settings-target]").forEach(function (row) {
+      row.addEventListener("click", function () { openSettingsSubpage(row); });
+    });
+    $("settings-page").querySelectorAll("[data-settings-back]").forEach(function (back) {
+      back.addEventListener("click", function () { resetSettingsSubpage(true); });
+    });
+    $("account-controls").hidden = !window.KegeApi;
     $("relogin").hidden = !direct;
     $("relogin").onclick = function () { if (window.KegeDirectSync) window.KegeDirectSync(); };
     $("logout-button").onclick = function () {
@@ -843,8 +1044,7 @@
     $("settings-cancel").addEventListener("click", function () { settingsDialog.close(); });
     $("settings-save").addEventListener("click", saveSettings);
     $("semester-select").addEventListener("change", function () {
-      var key = $("semester-select").value;
-      $("semester-start").value = (state.settings && state.settings.semesterStarts || {})[key] || "";
+      readSemesterStart($("semester-select").value);
     });
     $("logout-cancel").addEventListener("click", function () {
       $("logout-dialog").hidden = true; $("app").inert = false;
@@ -923,7 +1123,8 @@
       if (!$("sheet").hidden && !$("sheet-dialog").contains(event.target)) $("sheet-close").focus();
     });
     document.addEventListener("keydown", function (event) {
-      if (event.defaultPrevented || $("timetable-settings").open || !$("course-menu").hidden) return;
+      var menu = currentMenu();
+      if (event.defaultPrevented || $("timetable-settings").open || (menu && !menu.hidden)) return;
       if (!$("logout-dialog").hidden) {
         if (event.key === "Escape") { event.preventDefault(); window.closeCourseDetails(); }
         if (event.key === "Tab") {
@@ -995,6 +1196,7 @@
     }
     // 只更新卡片标记，不重建 DOM，保留读屏和键盘焦点。
     state.courseTimes.forEach(function (entry) { markCourseTime(entry[0], entry[1], entry[2]); });
+    state.unitTimes.forEach(function (entry) { updateCurrentUnit(entry[0], entry[1], entry[2]); });
   }, 60000);
   window.KegeAppReload = boot;
   boot();

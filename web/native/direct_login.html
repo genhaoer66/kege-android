@@ -50,32 +50,55 @@
 <h1>暂时无法加载课表</h1><p id="fatal-text" role="alert"></p><p id="fatal-hint"></p>
 <button id="fatal-retry" class="secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>重新加载</button></main>
 
-<main id="login" class="entry direct-login" hidden><h1 id="direct-title" tabindex="-1">从学校同步课表</h1>  <p class="direct-notice">学号和密码仅用于 HTTPS 学校认证。教务回调、课表和考试读取使用明文 HTTP，票据、教务 Cookie 和教学数据可能被监听或篡改。请仅在信任的网络上同步。</p>
+<main id="login" class="entry direct-login" hidden><h1 id="direct-title" tabindex="-1">登录教务</h1>
+  <div id="login-progress-slot">
+    <div id="direct-progress" class="direct-progress">
+      <div id="sync-progress" role="progressbar" aria-label="同步进度" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" data-step="0" hidden></div>
+      <div class="direct-progress-line"><p id="sync-status" role="status" hidden></p><button class="secondary" id="cancel" type="button" hidden>取消本轮</button></div>
+    </div>
+  </div>
   <form id="direct-form" autocomplete="off">
     <fieldset id="credentials">
       <label for="username">学号</label><input id="username" autocapitalize="off" spellcheck="false" required>
       <label for="password">密码</label><input id="password" type="password" required>
-      <label class="direct-check"><input id="remember" type="checkbox"> 在本机加密记住账号密码</label>
+      <label class="direct-check" for="remember"><input id="remember" type="checkbox">在本机加密记住登录信息</label>
     </fieldset>
     <fieldset id="challenge" hidden disabled>
       <label for="captcha" id="challenge-label">图形验证码</label>
-      <img id="captcha-image" alt="学校图形验证码">
-      <button class="secondary" id="refresh-captcha" type="button">换一张</button>
+      <div class="captcha-row"><img id="captcha-image" alt="学校图形验证码">
+      <button class="secondary" id="refresh-captcha" type="button">换一张</button></div>
       <input id="captcha" autocapitalize="off" spellcheck="false" required>
     </fieldset>
-    <button class="primary" id="submit" type="submit">登录并同步课表</button>
-    <button class="secondary" id="cancel" type="button" hidden>取消本轮</button>
+    <button class="primary" id="submit" type="submit">登录</button>
   </form>
-<p id="sync-status" role="status"></p><div id="login-diagnostic-slot"></div><button id="login-back" type="button" hidden>返回本机课表</button></main>
+  <div class="direct-notice"><p>教务用明文 HTTP，仅限可信网络。</p><button id="risk-toggle" type="button" aria-expanded="false" aria-controls="risk-details">了解详情</button></div>
+  <p id="risk-details" hidden>学号和密码仅用于 HTTPS 学校认证。教务回调、课表、考试和成绩读取使用明文 HTTP，票据、教务 Cookie 和教学数据可能被监听或篡改。请仅在信任的网络上同步。</p>
+  <div id="login-diagnostic-slot" hidden></div><button id="login-back" type="button" hidden>返回本机课表</button>
+</main>
 <div id="app" hidden>
 <header class="topbar"><div class="bar-inner container"><h1 class="brand"><svg aria-hidden="true"><use href="#i-logo"/></svg>课格</h1>
 <div id="view-tabs" role="tablist" aria-label="课表视图"><button id="tab-today" type="button" role="tab" aria-selected="true" aria-controls="pane-today" data-view="today">今日</button><button id="tab-week" type="button" role="tab" aria-selected="false" aria-controls="pane-week" tabindex="-1" data-view="week">整周</button></div><div class="bar-info"><p id="bar-update">本机课表</p><div id="course-options"><button id="more-options" type="button" aria-label="更多选项" aria-haspopup="menu" aria-expanded="false" aria-controls="course-menu">⋮</button>
-<div id="course-menu" role="menu" aria-label="课表操作" hidden>
+<div id="course-menu" class="topbar-menu" tabindex="-1" role="menu" aria-label="课表操作" hidden>
 <button id="menu-export" type="button" role="menuitem" tabindex="-1">导出课表为日程</button>
 <button id="menu-settings" type="button" role="menuitem" tabindex="-1">课表设置</button>
 <button id="menu-sync" type="button" role="menuitem" tabindex="-1" hidden>同步课表</button>
 <button id="menu-week" type="button" role="menuitem" tabindex="-1">回到本周</button>
-</div></div></div></div></header>
+</div>
+<div id="exam-menu" class="topbar-menu" tabindex="-1" role="menu" aria-label="考试操作" hidden>
+<button id="sync-exams" type="button" role="menuitem" tabindex="-1">同步所选学期</button>
+<button id="exam-terms" type="button" role="menuitem" tabindex="-1">获取往期学期</button>
+</div>
+<div id="grade-menu" class="topbar-menu" tabindex="-1" role="menu" aria-label="成绩操作" hidden>
+<button id="sync-grades" type="button" role="menuitem" tabindex="-1">同步所选学期</button>
+<button id="grade-terms" type="button" role="menuitem" tabindex="-1">获取往期学期</button>
+</div>
+</div></div></div></header>
+<div id="app-progress-slot" class="container" hidden></div>
+<section id="semester-estimate" class="estimate" aria-label="学期起始日提示" hidden>
+<div class="estimate-line"><span id="semester-estimate-text" role="status"></span><button id="semester-adjust" type="button" aria-expanded="false" aria-controls="semester-adjustments">调整</button></div>
+<div id="semester-adjustments" class="estimate-actions" hidden><button id="semester-minus" type="button" aria-label="−1 周：起始日提前一周">−1 周</button><button id="semester-plus" type="button" aria-label="+1 周：起始日推后一周">+1 周</button><button id="semester-adjust-settings" type="button">在课表设置中修改</button></div>
+<p id="semester-adjust-error" role="alert" hidden>未能保存起始日，请重试。</p>
+</section>
 <main id="course-layout" class="container layout">
 <section id="pane-today" role="tabpanel" aria-labelledby="tab-today" tabindex="0"><p id="today-date" class="date-line"></p><h2 id="today-title"></h2><div id="today-list"></div><p id="poem" class="poem"></p></section>
 <section id="pane-week" role="tabpanel" aria-labelledby="tab-week" tabindex="0" hidden>
@@ -87,8 +110,6 @@
 <p class="exam-notice">显示所选学期的考试安排，时间为北京时间。</p>
 <div class="direct-tools">  <label for="exam-picker">考试学期</label>
   <select id="exam-picker"><option value="current">学校默认学期</option></select>
-  <button class="secondary" id="exam-terms" type="button">获取往期学期</button>
-  <button class="primary" id="sync-exams" type="button">同步所选学期</button>
   <p id="exam-round-status" role="status"></p></div>
 <fieldset id="exam-filters" class="exam-filters" disabled>
 <legend class="sr-only">考试筛选</legend>
@@ -120,23 +141,50 @@
 <h2 id="grade-title" tabindex="-1">成绩</h2>
 <div class="direct-tools">    <label for="grade-picker">成绩学期</label>
     <select id="grade-picker"><option value="current">学校默认学期</option></select>
-    <button class="secondary" id="grade-terms" type="button">获取往期学期</button>
-    <button class="primary" id="sync-grades" type="button">同步所选学期</button>
-    <p id="grade-round-status" role="status"></p></div>
+        <p id="grade-round-status" role="status"></p></div>
 <p id="grade-freshness"></p>
 <p id="grade-status" class="exam-result-message" role="status"></p>
 <button id="grade-retry" type="button" class="secondary" hidden>重试</button>
 <ul id="grade-list" class="exam-list" aria-label="成绩记录"></ul>
 </main>
 <main id="settings-page" class="container settings-panel" aria-labelledby="settings-title" hidden>
+<div id="settings-overview" class="settings-overview">
 <h2 id="settings-title" tabindex="-1">设置</h2>
-<section id="account-settings" hidden><h3>账号与同步</h3><button id="relogin" type="button" hidden>重新登录</button><button id="logout-button" type="button">退出登录并清除</button><p id="app-sync-status" role="status"></p></section>
-<section><h3>外观</h3><label for="theme-select">图纸配色</label><select id="theme-select"><option value="blueprint">蓝图</option><option value="paper">白图</option></select></section>
-<section><h3>关于与隐私</h3><p id="privacy-summary">凭据仅用于学校 HTTPS 认证；教务回调与数据读取使用明文 HTTP，请仅在可信网络同步。缓存保存在本机。导出的日程文件包含课程信息，请仅分享给可信的应用或接收方。</p></section>
-<section><h3>脱敏诊断</h3><p>仅显示同步阶段与结果，不包含登录信息。</p><div id="settings-diagnostic-slot"><textarea id="sync-diagnostic" aria-label="脱敏诊断（可选中复制）" rows="5" readonly hidden></textarea></div></section>
-<dl class="drawing-title"><div><dt>图名</dt><dd>课格</dd></div><div><dt>学期</dt><dd id="drawing-term"></dd></div><div><dt>更新于 · 北京时间</dt><dd id="drawing-date"></dd></div><div><dt>制图</dt><dd>本机</dd></div></dl></main>
+<ul class="settings-list">
+<li><button id="settings-row-account" type="button" class="settings-row" aria-controls="account-settings" data-settings-target="account-settings"><span class="settings-row-copy"><span class="settings-row-title">账号与同步</span><span class="settings-row-summary" id="account-summary">重新登录、退出登录并清除</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
+<li><button id="settings-row-appearance" type="button" class="settings-row" aria-controls="appearance-settings" data-settings-target="appearance-settings"><span class="settings-row-copy"><span class="settings-row-title">外观</span><span class="settings-row-summary" id="theme-summary">蓝图</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
+<li><button id="settings-row-about" type="button" class="settings-row" aria-controls="about-settings" data-settings-target="about-settings"><span class="settings-row-copy"><span class="settings-row-title">关于与隐私</span><span class="settings-row-summary">应用信息与隐私说明</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
+<li><button id="settings-row-diagnostic" type="button" class="settings-row" aria-controls="diagnostic-settings" data-settings-target="diagnostic-settings"><span class="settings-row-copy"><span class="settings-row-title">脱敏诊断</span><span class="settings-row-summary">查看同步阶段与结果</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
+</ul>
+<footer><dl class="drawing-title"><div><dt>图名</dt><dd>课格</dd></div><div><dt>学期</dt><dd id="drawing-term"></dd></div><div><dt>更新于 · 北京时间</dt><dd id="drawing-date"></dd></div><div><dt>制图</dt><dd>本机</dd></div></dl></footer>
+</div>
+<section id="account-settings" class="settings-subpage" role="region" aria-labelledby="settings-account-title" hidden>
+<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<h2 id="settings-account-title" tabindex="-1">账号与同步</h2>
+<div id="account-controls" hidden><button id="relogin" type="button" hidden>重新登录</button><button id="logout-button" type="button">退出登录并清除</button><p id="app-sync-status" role="status"></p></div>
+</section>
+<section id="appearance-settings" class="settings-subpage" role="region" aria-labelledby="settings-appearance-title" hidden>
+<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<h2 id="settings-appearance-title" tabindex="-1">外观</h2>
+<div id="theme-options" role="radiogroup" aria-label="界面风格">
+<button type="button" role="radio" data-theme="blueprint" aria-checked="true" tabindex="0"><span class="theme-preview" data-theme="blueprint" aria-hidden="true"></span>蓝图</button>
+<button type="button" role="radio" data-theme="paper" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="paper" aria-hidden="true"></span>白图</button>
+<button type="button" role="radio" data-theme="turquoise" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="turquoise" aria-hidden="true"></span>松石</button>
+<button type="button" role="radio" data-theme="night" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="night" aria-hidden="true"></span>夜航</button>
+<button type="button" role="radio" data-theme="claude" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="claude" aria-hidden="true"></span>Claude</button>
+<button type="button" role="radio" data-theme="codex" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="codex" aria-hidden="true"></span>Codex</button>
+</div></section>
+<section id="about-settings" class="settings-subpage" role="region" aria-labelledby="settings-about-title" hidden>
+<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<h2 id="settings-about-title" tabindex="-1">关于与隐私</h2>
+<p id="privacy-summary">凭据仅用于学校 HTTPS 认证；教务回调与数据读取使用明文 HTTP，请仅在可信网络同步。缓存保存在本机。导出的日程文件包含课程信息，请仅分享给可信的应用或接收方。</p></section>
+<section id="diagnostic-settings" class="settings-subpage" role="region" aria-labelledby="settings-diagnostic-title" hidden>
+<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<h2 id="settings-diagnostic-title" tabindex="-1">脱敏诊断</h2>
+<p>仅显示同步阶段与结果，不包含登录信息。</p><div id="settings-diagnostic-slot"><textarea id="sync-diagnostic" aria-label="脱敏诊断（可选中复制）" rows="5" readonly hidden></textarea></div></section>
+</main>
 <dialog id="timetable-settings" class="settings-panel" aria-labelledby="timetable-settings-title"><h2 id="timetable-settings-title">课表设置</h2><p>设置仅保存在本机；学校接口尚未提供学期列表时，只显示本机已经同步过的学期。</p><label for="semester-select">学期</label><select id="semester-select" name="semesterId" disabled><option value="">暂无本地学期记录</option></select><label for="semester-start">学期起始日（第 1 周周一）</label><input id="semester-start" name="semesterStart" type="date" disabled><p class="settings-hint">以校方调课通知为准，不要用空白周反推。</p><label for="campus-select">校区</label><select id="campus-select" name="campus" disabled><option value="south">南校区</option><option value="north">北校区</option></select><button id="reminder-settings" class="settings-secondary" type="button" hidden>课前提醒</button>
-<p id="settings-error" role="alert" hidden></p><div class="settings-actions"><button id="settings-cancel" type="button">取消</button><button id="settings-save" type="button" disabled>保存</button></div></dialog>
+<p id="settings-error" role="alert" hidden></p><div class="settings-actions"><button id="settings-cancel" type="button">取消</button><button class="primary" id="settings-save" type="button" disabled>保存</button></div></dialog>
 <nav class="dock" aria-label="主导航"><div class="dock-inner container">
 <button id="course-entry" type="button" aria-controls="course-layout" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span>课表</span></button>
 <button id="exam-entry" type="button" aria-controls="exam-page"><svg class="icon" aria-hidden="true"><use href="#i-exam"/></svg><span>考试</span></button>
@@ -144,7 +192,7 @@
 <button id="settings-entry" type="button" aria-controls="settings-page"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>设置</span></button>
 </div></nav>
 </div>
-<div id="logout-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-logout></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-title"><h2 id="logout-title">退出登录？</h2><p>将清除本机保存的登录信息、会话及全部课表、考试和成绩缓存。</p><p id="logout-error" role="alert" hidden></p><div class="logout-actions"><button id="logout-cancel" type="button">取消</button><button id="logout-confirm" type="button">确认退出</button></div></section></div>
+<div id="logout-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-logout></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-title"><h2 id="logout-title">退出登录？</h2><p>将清除本机保存的登录信息、会话及全部课表、考试和成绩缓存。</p><p id="logout-error" role="alert" hidden></p><div class="logout-actions"><button id="logout-cancel" type="button">取消</button><button class="primary" id="logout-confirm" type="button">确认退出</button></div></section></div>
 <div id="sheet" class="sheet" hidden><div class="scrim" data-close></div><div id="sheet-dialog" class="sheet-dialog" role="dialog" aria-modal="true" aria-labelledby="sheet-name" tabindex="-1">
 <div class="handle" aria-hidden="true"></div><div class="sheet-top"><p id="sheet-meta"></p><button id="sheet-close" type="button" aria-label="关闭课程详情">×</button></div>
 <h2 id="sheet-name"></h2><dl id="sheet-facts"></dl><section id="sheet-meetings"><h3>本周排课</h3><div id="meeting-list"></div></section></div></div>

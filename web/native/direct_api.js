@@ -5,7 +5,43 @@
   const reply = (status, body) => ({status, body});
   const noSnapshot = () => reply(401, {code: "AUTH_REQUIRED", error: "本机没有可用课表，请登录并同步。"});
   const bad = (error) => reply(400, {code: "BAD_REQUEST", error});
-  function create(storage, local, timetable, logout, now = () => new Date()) {
+  const DAY_MS = 86400000;
+  const isoDay = (date) => date.toISOString().slice(0, 10);
+  function utcDay(iso) {
+    if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+    const day = new Date(iso + "T00:00:00Z");
+    return Number.isFinite(day.getTime()) && isoDay(day) === iso ? day : null;
+  }
+  function shiftIsoDate(iso, days) {
+    const day = utcDay(iso);
+    return day && Number.isInteger(days) ? isoDay(new Date(day.getTime() + days * DAY_MS)) : null;
+  }
+  function todayInBeijing(now) {
+    return isoDay(new Date(now.getTime() + 8 * 3600000));
+  }
+  function weekFromStart(today, start) {
+    const day = utcDay(today), monday = utcDay(start);
+    if (!day || !monday || monday.getUTCDay() !== 1 || day < monday) return null;
+    return Math.floor((day - monday) / (7 * DAY_MS)) + 1;
+  }
+  function estimateSemesterStart(label) {
+    if (typeof label !== "string") return null;
+    const match = /^(\d{4})\s*-\s*(\d{4})\s*(?:[·・]\s*)?(?:学年\s*)?第\s*([12一二])\s*学期$/.exec(label.trim());
+    if (!match || Number(match[2]) !== Number(match[1]) + 1) return null;
+    const first = /[1一]/.test(match[3]);
+    const anchor = first ? "09-01" : "03-01";
+    const date = (first ? match[1] : match[2]) + "-" + anchor;
+    const sinceMonday = (utcDay(date).getUTCDay() + 6) % 7;
+    return {start: shiftIsoDate(date, sinceMonday <= 3 ? -sinceMonday : 7 - sinceMonday), anchor};
+  }
+  function resolveSemesterStart(userStart, schoolStart, label) {
+    if (utcDay(userStart)?.getUTCDay() === 1) return {start: userStart, source: "user", anchor: null};
+    if (utcDay(schoolStart)?.getUTCDay() === 1) return {start: schoolStart, source: "school", anchor: null};
+    const estimate = estimateSemesterStart(label);
+    return estimate ? {...estimate, source: "estimate"} : {start: null, source: null, anchor: null};
+  }
+  const calendar = {todayInBeijing, shiftIsoDate, weekFromStart};
+  function create(storage, local, _timetable, logout, now = () => new Date()) {
     const read = () => {
       const settings = Object.assign({campus: "south", semesterStarts: {}, selectedSemesterId: null},
         JSON.parse(local.getItem(SETTINGS) || "{}"));
@@ -34,7 +70,7 @@
           for (const [key, value] of Object.entries(body)) {
             if (key === "campus" && !["south", "north"].includes(value)) return bad("校区设置无效");
             if (key === "semesterStarts" && (!value || typeof value !== "object" || Array.isArray(value) ||
-                Object.entries(value).some(([id, day]) => !idPattern.test(id) || (day !== null && !timetable.isValidStart(day))))) {
+                Object.entries(value).some(([id, day]) => !idPattern.test(id) || (day !== null && utcDay(day)?.getUTCDay() !== 1)))) {
               return bad("学期起始日设置无效");
             }
             if (key === "selectedSemesterId" && value !== null && !terms().some(({id}) => id === value)) {
@@ -58,12 +94,12 @@
           if (route === "/api/semesters") return reply(200, {semesters, currentId});
           const value = candidates.find(({semesterId}) => semesterId === currentId);
           if (value) {
-            const id = value.semesterId;
-            const start = settings.semesterStarts?.[id] || null;
-            // 教务课表按北京时间计算；缓存更新时间与当前日期是两个不同的量。
-            const today = new Date(now().getTime() + 8 * 3600000).toISOString().slice(0, 10);
+            // 当前直连快照未解析校方起始日；只在这里预留校方日期入口。
+            const {start, source, anchor} = resolveSemesterStart(settings.semesterStarts?.[value.semesterId], null, value.semesterLabel);
+            const today = todayInBeijing(now());
             return reply(200, {...value, demo: false, semester_start: start,
-              current_week: timetable.weekOf(today, start), server_today: today,
+              semester_start_source: source, semester_start_anchor: anchor,
+              current_week: weekFromStart(today, start), server_today: today,
               updated_at: value.updatedAt, updated_ts: Math.floor(Date.parse(value.updatedAt) / 1000),
               unit_count: value.unit_count || 10});
           }
@@ -76,9 +112,10 @@
     }
     return {handle};
   }
-  if (typeof module === "object" && module.exports) module.exports = {create};
+  if (typeof module === "object" && module.exports) module.exports = {create, estimateSemesterStart, resolveSemesterStart, ...calendar};
   else {
     root.KegeDirectEnabled = true;
+    root.KegeDirectCalendar = calendar;
     root.KegeApi = create(root.NativeStorage, root.localStorage, root.KegeTimetableData,
       () => root.KegeDirectLogout());
   }
