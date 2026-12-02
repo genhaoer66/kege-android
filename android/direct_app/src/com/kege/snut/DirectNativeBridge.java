@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 /** The direct APK's only network bridge. No generic headers, proxy, or redirect following. */
 public final class DirectNativeBridge {
     private static final int MAX_REQUESTS = 16;
+    private static final long MIN_REQUEST_INTERVAL_MS = 3000;
     private static final int BODY_LIMIT = 2 * 1024 * 1024;
     private final WebView web;
     private final String agent;
@@ -34,7 +35,9 @@ public final class DirectNativeBridge {
     private final CookieManager eamsCookies = new CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
     private int count;
     private boolean active;
-    private long nextRequest;
+    // Each server has its own cooldown, which persists across rounds.
+    private long nextAuth;
+    private long nextEams;
 
     DirectNativeBridge(WebView web) {
         CookieHandler.setDefault(null); // This isolated process uses only the two explicit jars below.
@@ -120,10 +123,10 @@ public final class DirectNativeBridge {
         if (!DirectPolicy.permitsRound(method, route, body, examRound, gradeRound)) {
             throw new DirectFailure.RoundState();
         }
-        long delay = nextRequest - SystemClock.elapsedRealtime();
+        boolean auth = "https".equals(uri.getScheme());
+        long delay = (auth ? nextAuth : nextEams) - SystemClock.elapsedRealtime();
         if (delay > 0) Thread.sleep(delay);
         count++;
-        boolean auth = "https".equals(uri.getScheme());
         CookieManager cookies = auth ? authCookies : eamsCookies;
         HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
         try {
@@ -169,7 +172,9 @@ public final class DirectNativeBridge {
                 .put("bodyBase64", Base64.encodeToString(read(connection, status), Base64.NO_WRAP));
         } finally {
             connection.disconnect();
-            nextRequest = SystemClock.elapsedRealtime() + 3000;
+            long next = SystemClock.elapsedRealtime() + MIN_REQUEST_INTERVAL_MS;
+            if (auth) nextAuth = next;
+            else nextEams = next;
         }
     }
 

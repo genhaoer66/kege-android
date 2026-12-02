@@ -1,5 +1,6 @@
 """Network APK asset composition stays isolated from the offline preview."""
 import os
+import re
 import shutil
 import subprocess
 import zipfile
@@ -195,13 +196,36 @@ class DirectBuildTests(unittest.TestCase):
         bridge = (ROOT / "android/direct_app/src/com/kege/snut/DirectNativeBridge.java").read_text(encoding="utf-8")
         for clause in ("DirectPolicy.validate(method, uri, body)", "openConnection(Proxy.NO_PROXY)",
                        "setInstanceFollowRedirects(false)", "MAX_REQUESTS = 16", "BODY_LIMIT = 2 * 1024 * 1024",
-                       "elapsedRealtime() + 3000", "retainedEams",
+                       "elapsedRealtime() + MIN_REQUEST_INTERVAL_MS", "retainedEams",
                        "beginExamRound()", "beginGradeRound()",
                        "DirectPolicy.GRADE_ENTRY", "DirectPolicy.EXAM_ENTRY", "DirectPolicy.DATA_QUERY",
                        '"X-Requested-With", "XMLHttpRequest"',
                        "DirectPolicy.permitsRound(method, route, body, examRound, gradeRound)",
                        'setRequestProperty("Content-Type", "application/x-www-form-urlencoded")'):
             self.assertIn(clause, bridge)
+
+    def test_direct_bridge_cooldown_is_per_host_and_persists_across_rounds(self):
+        bridge = (ROOT / "android/direct_app/src/com/kege/snut/DirectNativeBridge.java").read_text(encoding="utf-8")
+        self.assertNotRegex(bridge, r"\bnextRequest\b")
+        self.assertRegex(bridge, r"\bprivate long nextAuth;")
+        self.assertRegex(bridge, r"\bprivate long nextEams;")
+        self.assertRegex(bridge, r"\bMIN_REQUEST_INTERVAL_MS\s*=\s*3000;")
+        self.assertRegex(bridge, r"\bMAX_REQUESTS\s*=\s*16;")
+        self.assertRegex(
+            bridge,
+            r'boolean auth = "https"\.equals\(uri\.getScheme\(\)\);\s*'
+            r'long delay = \(auth \? nextAuth : nextEams\) - SystemClock\.elapsedRealtime\(\);\s*'
+            r'if \(delay > 0\) Thread\.sleep\(delay\);',
+        )
+        self.assertRegex(
+            bridge,
+            r'finally \{\s*connection\.disconnect\(\);\s*'
+            r'long next = SystemClock\.elapsedRealtime\(\) \+ MIN_REQUEST_INTERVAL_MS;\s*'
+            r'if \(auth\) nextAuth = next;\s*else nextEams = next;',
+        )
+        # Neither timer is reset when a round starts or ends.
+        self.assertEqual(re.findall(r"\b(nextAuth|nextEams)\s*=\s*([^;]+);", bridge),
+                         [("nextAuth", "next"), ("nextEams", "next")])
 
     def test_built_direct_apk_boundary_if_present(self):
         apk = ROOT / "dist/kege-direct.apk"
