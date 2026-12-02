@@ -22,3 +22,12 @@
 ## 正式版发布门槛
 
 本流程不构建、不发布教务联网原型。正式版需要先通过计划中的 T-91／T-92／T-93 及真实联网验收，解决 EAMS HTTP 风险，再确定发行变体、版本号与长期签名方案。不要把本机调试签名、模拟环境 CA 或预览数据包当作正式安装包。不推送 tag、不自动创建 Release、不变更仓库可见性。
+
+## v1.0 直连版发布（2026-12-02，按所有者明确要求）
+
+所有者明确要求发布 v1.0，因此对上文“不推送 tag、不自动创建 Release”做一次例外：
+
+- 发布物是 `kege-direct-v1.0.apk`（`python scripts/build_network_apk.py --variant direct` 构建，包名 `com.kege.snut.direct`，`versionName` 1.0、`versionCode` 2），随附 SHA-256。
+- 仍使用本机调试签名 `build/direct-debug.jks`（不入库），以保证已装机的同学可以覆盖安装；它不是正式签名，Release 说明中已写明。
+- 仓库保持私有，可见性不变；下载者需是协作者。
+- 上文“正式版发布门槛”中的 T-91／T-92／T-93、EAMS HTTP 风险、长期签名方案仍未完成，本次发布不代表这些已解决。
