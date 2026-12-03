@@ -60,7 +60,21 @@ test("shared browser script loads before exam parser and supports grade parser w
   assert.deepEqual(JSON.parse(JSON.stringify(context.parseGradeTable(source))), grades);
 });
 
-const {createPreviewLoader, rowsForTerm} = require("../web/data/grades.js");
+const {createPreviewLoader, rowsForTerm, summarizeGrades} = require("../web/data/grades.js");
+
+test("summarizeGrades computes credit-weighted GPA locally and handles empty or zero-credit rows", () => {
+  const empty = summarizeGrades([]);
+  assert.deepEqual({gpaText: empty.gpaText, creditsText: empty.creditsText, courseCount: empty.courseCount},
+    {gpaText: "—", creditsText: "0", courseCount: 0});
+  const stats = summarizeGrades([
+    {credits: "2.50", gpa: "3.20"},
+    {credits: "1.50", gpa: "4.00"},
+    {credits: "0", gpa: "0"}
+  ]);
+  assert.equal(stats.courseCount, 3);
+  assert.equal(stats.creditsText, "4");
+  assert.equal(stats.gpaText, "3.50");
+});
 
 test("sample terms keep original order and separate empty from unknown", () => {
   assert.deepEqual(rowsForTerm(grades, "2032-2033 2"), grades.slice(1));
@@ -92,21 +106,26 @@ test("direct grade view shows each actual term and cache timestamp, without a pr
       get textContent() { return this._text; }, appendChild(child) { this.children.push(child); },
       addEventListener() {}, setAttribute() {}};
   }
-  const ids = new Map(["grade-page", "grade-list", "grade-retry", "grade-status", "grade-title", "grade-freshness"]
+  const ids = new Map(["grade-page", "grade-summary", "grade-list", "grade-retry", "grade-status", "grade-title", "grade-freshness"]
     .map((id) => [id, node("stub")]));
   let snapshot = null;
   const view = createView((id) => ids.get(id), node, async () => snapshot, {direct: true});
   await view.enter();
   assert.match(ids.get("grade-status").textContent, /暂无所选学期的成绩缓存/);
+  assert.equal(ids.get("grade-summary").hidden, true);
   snapshot = {rows: grades, stale: true, updatedAt: new Date(0).toISOString()};
   await view.enter();
   assert.match(ids.get("grade-freshness").textContent, /正在显示本机缓存.*更新时间/);
+  assert.equal(ids.get("grade-summary").hidden, false);
+  const expectedStats = summarizeGrades(grades);
+  assert.equal(ids.get("grade-summary").children[0].children[1].textContent, expectedStats.gpaText);
   const records = ids.get("grade-list").children;
   assert.equal(records.length, grades.length);
   records.forEach((record, i) => assert.match(record.children[1].textContent,
     new RegExp(grades[i].semester.endsWith("1") ? "第一学期" : "第二学期")));
   snapshot = {...snapshot, rows: [], stale: false};
   await view.enter();
+  assert.equal(ids.get("grade-summary").hidden, true);
   assert.match(ids.get("grade-freshness").textContent, /已从学校同步/);
   assert.match(ids.get("grade-status").textContent, /该学期暂无成绩记录/);
 });

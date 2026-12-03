@@ -2,8 +2,14 @@ package com.kege.snut;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.net.Uri;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
@@ -24,6 +30,7 @@ public final class DirectActivity extends Activity {
     private DirectNativeBridge bridge;
     private WebBundleManager bundles;
     private DirectUpdater updater;
+    private volatile boolean lastSystemDark;
 
     @Override public void onCreate(Bundle instance) {
         super.onCreate(instance);
@@ -42,6 +49,8 @@ public final class DirectActivity extends Activity {
         web.addJavascriptInterface(updater, "KegeDirectUpdate");
         web.addJavascriptInterface(new CalendarShareBridge(this), "KegeCalendarShare");
         web.addJavascriptInterface(new DirectStorage(this), "NativeStorage");
+        web.addJavascriptInterface(new SystemThemeBridge(), "KegeSystemTheme");
+        lastSystemDark = isSystemNightMode(getResources().getConfiguration());
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
 
@@ -65,7 +74,62 @@ public final class DirectActivity extends Activity {
             }
         });
         setContentView(web);
+        applySystemBars(lastSystemDark ? "#0F1217" : "#F6F7F9", lastSystemDark);
         web.loadUrl(LOCAL + "/index.html");
+    }
+
+    private static boolean isSystemNightMode(Configuration config) {
+        return config != null && (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void notifySystemScheme(Configuration config) {
+        if (web == null) return;
+        final boolean dark = isSystemNightMode(config);
+        lastSystemDark = dark;
+        web.post(() -> {
+            if (web != null) {
+                web.evaluateJavascript(
+                    "window.KegeOnSystemSchemeChange && window.KegeOnSystemSchemeChange(" + (dark ? "true" : "false") + ");",
+                    null
+                );
+            }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applySystemBars(String bgHex, boolean darkScheme) {
+        if (bgHex == null || !bgHex.matches("#[0-9a-fA-F]{6}")) return;
+        int color = Color.parseColor(bgHex);
+        if (web != null) web.setBackgroundColor(color);
+        Window window = getWindow();
+        if (window == null) return;
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(color);
+        View decor = window.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null && decor != null) controller = decor.getWindowInsetsController();
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(darkScheme ? 0 : mask, mask);
+            }
+        } else if (decor != null) {
+            int flags = decor.getSystemUiVisibility();
+            int lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility(darkScheme ? (flags & ~lightFlags) : (flags | lightFlags));
+        }
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        notifySystemScheme(newConfig);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        notifySystemScheme(getResources().getConfiguration());
     }
 
     @Override public void onBackPressed() {
@@ -206,6 +270,17 @@ public final class DirectActivity extends Activity {
             try { profile.clear(); }
             catch (Exception ignored) { cleared = false; }
             return cleared;
+        }
+    }
+
+    public final class SystemThemeBridge {
+        @JavascriptInterface public boolean isSystemDark() {
+            return lastSystemDark;
+        }
+
+        @JavascriptInterface public void syncSystemBars(String bgHex, boolean darkScheme) {
+            if (bgHex == null || !bgHex.matches("#[0-9a-fA-F]{6}")) return;
+            runOnUiThread(() -> applySystemBars(bgHex, darkScheme));
         }
     }
 }

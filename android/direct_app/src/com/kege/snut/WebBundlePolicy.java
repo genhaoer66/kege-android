@@ -16,7 +16,7 @@ import java.util.Set;
  * Kept free of Android framework dependencies so it can be unit-tested cleanly on JDK.
  */
 final class WebBundlePolicy {
-    static final int BUNDLED_REVISION = 1;
+    static final int BUNDLED_REVISION = 8;
     static final int MAX_MANIFEST_BYTES = 128 * 1024;
     static final long MAX_FILE_BYTES = 2L * 1024 * 1024;
     static final long MAX_TOTAL_BYTES = 8L * 1024 * 1024;

@@ -6,7 +6,7 @@
   var directCalendar = window.KegeDirectCalendar;
   var vpsExams = !direct && !!window.KegeApi && new URLSearchParams(window.location.search).get("vps") === "1";
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-  var state = {data: null, schoolCourses: [], currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, section: "course", courseScroll: 0, courseTimes: new Map(), unitTimes: new Map(), settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null, sheetCourse: null, customEditingId: null, customTrigger: null};
+  var state = {data: null, schoolCourses: [], currentWeek: null, week: 1, view: "today", todayIso: "", selectedDay: null, weekPickerOpen: false, trigger: null, closing: null, section: "course", courseScroll: 0, courseTimes: new Map(), unitTimes: new Map(), settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null, sheetCourse: null, customEditingId: null, customTrigger: null, refreshTodayHero: null};
   var POEMS = [
     ["白日依山尽，黄河入海流。", "王之涣《登鹳雀楼》"],
     ["欲穷千里目，更上一层楼。", "王之涣《登鹳雀楼》"],
@@ -129,7 +129,7 @@
   function hueOf(name) {
     var hash = 0;
     for (var i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-    return hash % 8;
+    return hash % 10;
   }
   function unitText(course) {
     if (!course.units || !course.units.length) return "—";
@@ -363,6 +363,8 @@
     applySemesterStart();
     state.week = boundedWeek(state.currentWeek || 1, totalWeeks());
     state.renderedWeek = state.currentWeek;
+    state.selectedDay = null;
+    state.weekPickerOpen = false;
     state.view = readStored(VIEW_KEY, "today") === "week" ? "week" : "today";
     var poem = POEMS[Math.floor(Math.random() * POEMS.length)];
     $("poem").textContent = "今日一句：" + poem[0] + " —— " + poem[1];
@@ -423,11 +425,82 @@
     button.addEventListener("click", function () { openSheet(course, week, button); });
     return button;
   }
+  function toMinutes(hhmm) {
+    var parts = String(hhmm || "").split(":");
+    return parts.length === 2 ? Number(parts[0]) * 60 + Number(parts[1]) : 0;
+  }
+  function untilText(targetHHMM, nowHHMM) {
+    var diff = toMinutes(targetHHMM) - toMinutes(nowHHMM);
+    if (diff <= 0) return "即将开始";
+    if (diff < 60) return diff + " 分钟后";
+    var hours = Math.floor(diff / 60), mins = diff % 60;
+    return hours + " 小时" + (mins ? " " + mins + " 分" : "") + "后";
+  }
+  function remainingText(endHHMM, nowHHMM) {
+    var diff = toMinutes(endHHMM) - toMinutes(nowHHMM);
+    if (diff <= 0) return "";
+    if (diff < 60) return "还有 " + diff + " 分钟下课";
+    var hours = Math.floor(diff / 60), mins = diff % 60;
+    return "还有 " + hours + " 小时" + (mins ? " " + mins + " 分" : "") + "下课";
+  }
+  function beijingClock() {
+    return new Date(Date.now() + 8 * 3600000).toISOString().slice(11, 16);
+  }
+  function shiftDateDays(date, offset) {
+    var next = new Date(date.getTime());
+    if (direct) next.setUTCDate(next.getUTCDate() + offset);
+    else next.setDate(next.getDate() + offset);
+    return next;
+  }
   function renderToday() {
-    var date = todayDate(), day = weekdayIndex(date), week = effectiveWeek();
-    var courses = week !== null ? coursesOn(day, week) : [];
-    $("today-date").textContent = ((direct ? date.getUTCMonth() : date.getMonth()) + 1) + "月" + (direct ? date.getUTCDate() : date.getDate()) + "日 星期" + WEEKDAYS[day] + (week !== null ? " · 第 " + week + " 周" : "");
-    $("today-title").textContent = week === null ? "本学期课表已准备好" : courses.length ? "今天 " + courses.length + " 门课" : day >= 5 ? "周末，好好休息" : "今天没有课";
+    var realDate = todayDate(), realDay = weekdayIndex(realDate), week = effectiveWeek();
+    var activeDay = (week !== null && state.selectedDay !== null) ? state.selectedDay : realDay;
+    var isActualToday = activeDay === realDay;
+    var shownDate = shiftDateDays(realDate, activeDay - realDay);
+    var courses = week !== null ? coursesOn(activeDay, week) : [];
+    var monthNum = (direct ? shownDate.getUTCMonth() : shownDate.getMonth()) + 1;
+    var dayNum = direct ? shownDate.getUTCDate() : shownDate.getDate();
+    $("today-date").textContent = monthNum + "月" + dayNum + "日 星期" + WEEKDAYS[activeDay] + (week !== null ? " · 第 " + week + " 周" : "");
+    $("today-title").textContent = week === null ? "本学期课表已准备好" : isActualToday
+      ? (courses.length ? "今天 " + courses.length + " 门课" : realDay >= 5 ? "周末，好好休息" : "今天没有课")
+      : (courses.length ? "星期" + WEEKDAYS[activeDay] + " " + courses.length + " 门课" : "星期" + WEEKDAYS[activeDay] + " 没有排课");
+
+    var dayStrip = $("day-strip");
+    if (dayStrip) {
+      dayStrip.textContent = "";
+      if (week === null) {
+        dayStrip.hidden = true;
+      } else {
+        for (var d = 0; d < 7; d++) {
+          (function (dayIdx) {
+            var dt = shiftDateDays(realDate, dayIdx - realDay);
+            var btn = node("button", "day-pill" + (dayIdx === realDay ? " is-today" : ""));
+            btn.type = "button";
+            btn.setAttribute("aria-pressed", String(dayIdx === activeDay));
+            btn.setAttribute("aria-label", "星期" + WEEKDAYS[dayIdx]);
+            btn.appendChild(node("span", "day-wd", WEEKDAYS[dayIdx]));
+            btn.appendChild(node("span", "day-num", String(direct ? dt.getUTCDate() : dt.getDate())));
+            var dots = node("span", "day-dots");
+            coursesOn(dayIdx, week).slice(0, 4).forEach(function (item) {
+              var dot = document.createElement("i");
+              dot.setAttribute("data-tone", String(hueOf(item.name)));
+              dots.appendChild(dot);
+            });
+            btn.appendChild(dots);
+            btn.addEventListener("click", function () {
+              state.selectedDay = dayIdx === realDay ? null : dayIdx;
+              renderToday();
+            });
+            dayStrip.appendChild(btn);
+          })(d);
+        }
+        dayStrip.hidden = false;
+      }
+    }
+
+    var hero = $("today-hero");
+    if (hero) { hero.textContent = ""; hero.hidden = true; }
+    state.refreshTodayHero = null;
     var list = $("today-list"); list.textContent = "";
     if (week === null) {
       list.appendChild(node("p", "notice", direct && state.data.semester_start
@@ -436,34 +509,165 @@
     }
     if (!courses.length) {
       var empty = node("div", "empty-card");
-      empty.appendChild(node("p", "empty-title", !coursesInWeek(week).length ? "第 " + week + " 周整周无常规课，多为集中实践周或假期" : day >= 5 ? "周末没有安排课程" : "这一天没有排课"));
-      var next = nextCourse(day, week);
+      empty.appendChild(node("p", "empty-title", !coursesInWeek(week).length ? "第 " + week + " 周整周无常规课，多为集中实践周或假期" : activeDay >= 5 ? "周末没有安排课程" : "这一天没有排课"));
+      var next = nextCourse(activeDay, week);
       var block = next ? courseButton(next.course, "next-course", next.week) : node("div", "next-course");
       block.appendChild(node("span", "next-label", "下一次上课"));
-      block.appendChild(node("span", null, next ? (next.offset === 1 ? "明天" : "周" + WEEKDAYS[next.course.day]) + " · 第 " + unitText(next.course) + " 节 · " + next.course.name + " · " + (next.course.room || "教室待定") : "接下来一周无课，集中实践周，不上常规课"));
+      block.appendChild(node("span", null, next ? (isActualToday && next.offset === 1 ? "明天" : "周" + WEEKDAYS[next.course.day]) + " · 第 " + unitText(next.course) + " 节 · " + next.course.name + " · " + (next.course.room || "教室待定") : "接下来一周无课，集中实践周，不上常规课"));
       empty.appendChild(block); list.appendChild(empty); return;
     }
+    var campus = state.settings && state.settings.campus || "south";
+    var entries = [];
     courses.forEach(function (course) {
       var card = courseButton(course, "course", week);
       var time = node("span", "course-time");
-      time.appendChild(node("strong", null, unitText(course) + "节"));
-      if (window.KegePeriods && course.units.length) {
-        window.KegePeriods.getPeriod(state.settings && state.settings.campus || "south", Math.min.apply(null, course.units)).then(function (period) {
-          if (period && period.start) time.appendChild(node("span", null, period.start + "–" + period.end));
-        });
-      }
+      var timeStart = node("strong", "course-start", unitText(course) + "节");
+      var timeEnd = node("span", "course-end");
+      timeEnd.hidden = true;
+      time.appendChild(timeStart);
+      time.appendChild(timeEnd);
+
       var body = node("span", "course-body");
       body.appendChild(node("span", "course-name", course.name));
-      var room = node("span", "course-room"); room.appendChild(icon("pin")); room.appendChild(node("span", null, course.room || "教室待定")); body.appendChild(room);
-      body.appendChild(node("span", "course-teacher", course.teachers || (course.custom ? "自添课程" : "教师待定")));
-      var badges = node("span", "course-badges");
+      var meta = node("span", "course-meta");
+      var room = node("span", "course-room"); room.appendChild(icon("pin")); room.appendChild(node("span", null, course.room || "教室待定")); meta.appendChild(room);
+      meta.appendChild(node("span", "course-teacher", course.teachers || (course.custom ? "自添课程" : "教师待定")));
+      if (course.custom) meta.appendChild(node("span", "course-custom-tag", "自添"));
+      body.appendChild(meta);
+
+      var side = node("span", "course-side");
       var live = node("span", "course-live-label", "正在上课"); live.hidden = true;
-      badges.appendChild(live);
-      if (course.custom) badges.appendChild(node("span", "course-custom-tag", "自添"));
-      body.appendChild(badges);
-      card.appendChild(time); card.appendChild(body); list.appendChild(card);
-      markCourseTime(card, course, week);
+      var stateTag = node("span", "course-state-tag"); stateTag.hidden = true;
+      side.appendChild(live);
+      side.appendChild(stateTag);
+
+      card.appendChild(time); card.appendChild(body); card.appendChild(side); list.appendChild(card);
+      if (isActualToday) markCourseTime(card, course, week);
+      entries.push({course: course, card: card, timeStart: timeStart, timeEnd: timeEnd, stateTag: stateTag, start: "", end: ""});
     });
+
+    function syncHeroAndTimeline() {
+      if (!list.isConnected) return;
+      var oldDivider = list.querySelector(".now-divider");
+      if (oldDivider) oldDivider.remove();
+      var ready = entries.every(function (entry) { return Boolean(entry.start && entry.end); });
+      if (!ready) return;
+      var demoMode = Boolean(state.data && state.data.demo);
+      var clock = beijingClock();
+      var focus = null, hasPast = false, firstUpcoming = null;
+      entries.forEach(function (entry, index) {
+        var st = "later";
+        if (!isActualToday) {
+          st = "later";
+        } else if (demoMode) {
+          st = index === 0 ? "next" : "later";
+        } else if (clock >= entry.end) {
+          st = "done"; hasPast = true;
+        } else if (clock >= entry.start) {
+          st = "live";
+        } else if (!firstUpcoming) {
+          firstUpcoming = entry;
+        }
+        if (isActualToday && st === "live" && !focus) focus = {entry: entry, state: "live"};
+        entry._state = st;
+      });
+      if (isActualToday && !demoMode && !focus && firstUpcoming) {
+        firstUpcoming._state = "next";
+        focus = {entry: firstUpcoming, state: "next"};
+      } else if (isActualToday && demoMode && entries[0]) {
+        focus = {entry: entries[0], state: "next"};
+      }
+      entries.forEach(function (entry) {
+        var st = entry._state;
+        entry.card.classList.toggle("is-next", st === "next");
+        if (demoMode || !isActualToday) {
+          entry.card.classList.toggle("is-past", false);
+          entry.card.classList.toggle("is-live", false);
+        }
+        if (st === "live") {
+          entry.stateTag.hidden = true;
+        } else {
+          entry.stateTag.textContent = st === "next" ? "下一节" : st === "done" ? "已结束" : "待上课";
+          entry.stateTag.dataset.state = st;
+          entry.stateTag.hidden = false;
+        }
+      });
+      if (isActualToday && !demoMode && hasPast && firstUpcoming) {
+        var divider = node("div", "now-divider");
+        divider.setAttribute("role", "status");
+        var dot = document.createElement("i");
+        dot.className = "now-dot";
+        dot.setAttribute("aria-hidden", "true");
+        divider.appendChild(dot);
+        divider.appendChild(node("span", "now-divider-label", "现在 " + clock));
+        if (focus && focus.state === "next") {
+          divider.appendChild(node("span", "now-divider-meta", "距下一节 " + untilText(focus.entry.start, clock)));
+        }
+        list.insertBefore(divider, firstUpcoming.card);
+      }
+      if (!hero) return;
+      hero.textContent = "";
+      if (!isActualToday || !focus) { hero.hidden = true; return; }
+      var fc = focus.entry.course;
+      var btn = node("button", "next-hero");
+      btn.type = "button";
+      btn.setAttribute("data-tone", String(hueOf(fc.name)));
+      btn.setAttribute("data-state", focus.state);
+
+      var top = node("span", "next-hero-top");
+      top.appendChild(node("span", "next-hero-clock", focus.entry.start));
+      var statusWrap = node("span", "next-hero-status");
+      var badgeText = focus.state === "live"
+        ? ("正在上课" + (remainingText(focus.entry.end, clock) ? " · " + remainingText(focus.entry.end, clock) : ""))
+        : (demoMode ? "下一节预览" : "下一节 · " + untilText(focus.entry.start, clock));
+      var badge = node("span", "next-hero-badge");
+      var hDot = document.createElement("i");
+      hDot.className = "hero-dot";
+      hDot.setAttribute("aria-hidden", "true");
+      badge.appendChild(hDot);
+      badge.appendChild(document.createTextNode(badgeText));
+      statusWrap.appendChild(badge);
+      statusWrap.appendChild(node("span", "next-hero-slot", unitText(fc) + " 节 · " + focus.entry.start + "–" + focus.entry.end));
+      top.appendChild(statusWrap);
+
+      var bodyWrap = node("span", "next-hero-body");
+      bodyWrap.appendChild(node("span", "next-hero-title", fc.name));
+      var meta = node("span", "next-hero-meta");
+      var roomTag = node("span", "next-hero-room");
+      roomTag.appendChild(icon("pin"));
+      roomTag.appendChild(node("span", null, fc.room || "教室待定"));
+      meta.appendChild(roomTag);
+      meta.appendChild(node("span", "next-hero-teacher", fc.teachers || (fc.custom ? "自添课程" : "教师待定")));
+      bodyWrap.appendChild(meta);
+
+      btn.appendChild(top);
+      btn.appendChild(bodyWrap);
+      btn.addEventListener("click", function () { openSheet(fc, week, btn); });
+      hero.appendChild(btn);
+      hero.hidden = false;
+    }
+
+    if (window.KegePeriods) {
+      state.refreshTodayHero = syncHeroAndTimeline;
+      Promise.all(entries.map(function (entry) {
+        if (!entry.course.units.length) return Promise.resolve();
+        var firstU = Math.min.apply(null, entry.course.units);
+        var lastU = Math.max.apply(null, entry.course.units);
+        return Promise.all([
+          window.KegePeriods.getPeriod(campus, firstU),
+          lastU === firstU ? Promise.resolve(null) : window.KegePeriods.getPeriod(campus, lastU)
+        ]).then(function (pair) {
+          var pStart = pair[0], pEnd = pair[1] || pair[0];
+          if (pStart && pStart.start && pEnd && pEnd.end) {
+            entry.start = pStart.start;
+            entry.end = pEnd.end;
+            entry.timeStart.textContent = entry.start;
+            entry.timeEnd.textContent = entry.end + " · " + unitText(entry.course) + "节";
+            entry.timeEnd.hidden = false;
+          }
+        });
+      })).then(syncHeroAndTimeline).catch(function () {});
+    }
   }
   function markCourseTime(button, course, week) {
     if (!state.courseTimes.has(button)) state.courseTimes.set(button, [button, course, week]);
@@ -503,17 +707,43 @@
     }
     mark.hidden = !live;
   }
+  function setWeekPicker(open) {
+    state.weekPickerOpen = Boolean(open);
+    var picker = $("week-picker"), label = $("week-label");
+    if (picker) picker.hidden = !state.weekPickerOpen;
+    if (label) label.setAttribute("aria-expanded", String(state.weekPickerOpen));
+  }
   function renderWeek() {
-    var week = state.week, current = effectiveWeek();
+    var week = state.week, current = effectiveWeek(), maxW = totalWeeks();
     var dates = weekDates(week, state.data.semester_start, todayDate(), effectiveWeek());
     $("week-prev").disabled = week <= 1;
-    $("week-next").disabled = week >= totalWeeks();
+    $("week-next").disabled = week >= maxW;
     $("week-label").textContent = "";
     $("week-label").appendChild(node("span", "week-number", "第 " + week + " 周"));
     if (dates) $("week-label").appendChild(node("span", "week-range", " " + dates[0] + "–" + dates[6]));
     if (week === current) $("week-label").appendChild(node("span", "week-badge", "本周"));
+    var caret = node("span", "week-caret", "▾");
+    caret.setAttribute("aria-hidden", "true");
+    $("week-label").appendChild(caret);
     $("week-reset").hidden = week === current || current === null;
-    $("week-label").disabled = current === null;
+    $("week-label").disabled = maxW <= 1;
+    var picker = $("week-picker"), grid = $("week-picker-grid");
+    if (picker && grid) {
+      grid.textContent = "";
+      for (var w = 1; w <= maxW; w++) {
+        (function (wk) {
+          var btn = node("button", wk === current ? "is-current" : "", wk + "周");
+          btn.type = "button";
+          if (wk === week) btn.setAttribute("aria-current", "true");
+          btn.addEventListener("click", function () {
+            setWeekPicker(false);
+            changeWeek(wk);
+          });
+          grid.appendChild(btn);
+        })(w);
+      }
+      setWeekPicker(state.weekPickerOpen && maxW > 1);
+    }
     var courses = coursesInWeek(week), days = {}, rooms = Object.create(null), loads = [0,0,0,0,0,0,0];
     courses.forEach(function (c) { days[c.day] = true; loads[c.day] += c.units.length; if (c.room) rooms[c.room] = (rooms[c.room] || 0) + 1; });
     var common = Object.keys(rooms).sort(function (a,b) { return rooms[b] - rooms[a]; })[0] || "—";
@@ -689,30 +919,87 @@
     return true;
   }
   function bindThemeOptions() {
-    var options = Array.from($("theme-options").querySelectorAll('[role="radio"]'));
-    function apply(option, persist) {
-      var root = document.documentElement;
-      root.dataset.theme = option.dataset.theme;
-      options.forEach(function (item) {
-        item.setAttribute("aria-checked", String(item === option));
-        item.tabIndex = item === option ? 0 : -1;
-      });
-      $("theme-summary").textContent = option.textContent.trim();
-      document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--bg").trim();
-      if (persist) writeStored("kege.theme", option.dataset.theme);
+    var LEGACY = {blueprint: "drafting", amber: "timetable", aurora: "deepseek"};
+    var themeOptions = Array.from($("theme-options").querySelectorAll('[role="radio"]'));
+    var schemeOptions = $("scheme-options") ? Array.from($("scheme-options").querySelectorAll('[role="radio"]')) : [];
+    var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    var nativeSystemDark = null;
+    var savedTheme = readStored("kege.theme", "colorgrid");
+    var mappedTheme = LEGACY[savedTheme] || savedTheme;
+    var activeTheme = themeOptions.some(function (item) { return item.dataset.theme === mappedTheme; }) ? mappedTheme : "colorgrid";
+    var savedScheme = readStored("kege.scheme", "system");
+    var activeScheme = schemeOptions.some(function (item) { return item.dataset.scheme === savedScheme; }) ? savedScheme : "system";
+    if (savedTheme !== activeTheme && readStored("kege.theme", "") !== "") writeStored("kege.theme", activeTheme);
+
+    function systemIsDark() {
+      if (nativeSystemDark !== null) return nativeSystemDark;
+      try {
+        if (window.KegeSystemTheme && typeof window.KegeSystemTheme.isSystemDark === "function") {
+          return Boolean(window.KegeSystemTheme.isSystemDark());
+        }
+      } catch (_) {}
+      return Boolean(mq && mq.matches);
     }
-    var saved = readStored("kege.theme", "blueprint");
-    apply(options.find(function (item) { return item.dataset.theme === saved; }) || options[0], false);
-    options.forEach(function (option, index) {
-      option.addEventListener("click", function () { apply(option, true); });
-      option.addEventListener("keydown", function (event) {
-        var offset = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[event.key];
-        if (!offset) return;
-        event.preventDefault();
-        var next = options[(index + offset + options.length) % options.length];
-        apply(next, true); next.focus();
+    function resolvedScheme(pref) {
+      return pref === "dark" || (pref === "system" && systemIsDark()) ? "dark" : "light";
+    }
+    function apply(persist) {
+      var root = document.documentElement;
+      var resolved = resolvedScheme(activeScheme);
+      root.dataset.theme = activeTheme;
+      root.dataset.scheme = resolved;
+      var themeOpt = null, schemeOpt = null;
+      themeOptions.forEach(function (item) {
+        var on = item.dataset.theme === activeTheme;
+        if (on) themeOpt = item;
+        item.setAttribute("aria-checked", String(on));
+        item.tabIndex = on ? 0 : -1;
       });
-    });
+      schemeOptions.forEach(function (item) {
+        var on = item.dataset.scheme === activeScheme;
+        if (on) schemeOpt = item;
+        item.setAttribute("aria-checked", String(on));
+        item.tabIndex = on ? 0 : -1;
+      });
+      var label = (themeOpt ? themeOpt.textContent.trim() : "") + (schemeOpt ? " · " + schemeOpt.textContent.trim() : "");
+      $("theme-summary").textContent = label;
+      var bgHex = getComputedStyle(root).getPropertyValue("--bg").trim() || (resolved === "dark" ? "#0F1217" : "#F6F7F9");
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.content = bgHex;
+      try {
+        if (window.KegeSystemTheme && typeof window.KegeSystemTheme.syncSystemBars === "function") {
+          window.KegeSystemTheme.syncSystemBars(bgHex, resolved === "dark");
+        }
+      } catch (_) {}
+      if (persist) {
+        writeStored("kege.theme", activeTheme);
+        writeStored("kege.scheme", activeScheme);
+      }
+    }
+    window.KegeOnSystemSchemeChange = function (isDark) {
+      nativeSystemDark = Boolean(isDark);
+      if (activeScheme === "system") apply(false);
+    };
+    function bindGroup(options, onSelect) {
+      options.forEach(function (option, index) {
+        option.addEventListener("click", function () { onSelect(option); });
+        option.addEventListener("keydown", function (event) {
+          var offset = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[event.key];
+          if (!offset) return;
+          event.preventDefault();
+          var next = options[(index + offset + options.length) % options.length];
+          onSelect(next); next.focus();
+        });
+      });
+    }
+    apply(false);
+    bindGroup(themeOptions, function (option) { activeTheme = option.dataset.theme; apply(true); });
+    bindGroup(schemeOptions, function (option) { activeScheme = option.dataset.scheme; apply(true); });
+    if (mq) {
+      var onMediaChange = function () { if (activeScheme === "system") apply(false); };
+      if (typeof mq.addEventListener === "function") mq.addEventListener("change", onMediaChange);
+      else if (typeof mq.addListener === "function") mq.addListener(onMediaChange);
+    }
   }
   function staleSyncDays(updatedAt) {
     if (!directCalendar || !updatedAt) return 0;
@@ -846,7 +1133,7 @@
       return true;
     }
     if (state.section === "settings") resetSettingsSubpage(false);
-    if (state.section === "course") state.courseScroll = window.scrollY;
+    if (state.section === "course") { state.courseScroll = window.scrollY; setWeekPicker(false); }
     if (state.section === "exam") examView.leave();
     if (state.section === "grade") gradeView.leave();
     closeMenu(false);
@@ -865,6 +1152,7 @@
     }
     if (section === "exam") examView.enter();
     if (section === "grade") gradeView.enter();
+    if (section === "settings" && window.KegeRefreshProfileCard) window.KegeRefreshProfileCard();
 
     return true;
   }
@@ -927,6 +1215,7 @@
     renderToday(); renderWeek(); renderFooter(); renderTabs(); renderDrawingTitle();
   }
   function changeView(view, focus) {
+    if (view !== "week") setWeekPicker(false);
     state.view = view; writeStored(VIEW_KEY, view); renderTabs();
     if (focus) $("tab-" + view).focus();
   }
@@ -1265,10 +1554,11 @@
     });
     $("week-prev").addEventListener("click", function () { changeWeek(state.week - 1); });
     $("week-next").addEventListener("click", function () { changeWeek(state.week + 1); });
-    $("week-label").addEventListener("click", resetWeek); $("week-reset").addEventListener("click", resetWeek);
+    $("week-label").addEventListener("click", function () { setWeekPicker(!state.weekPickerOpen); });
+    $("week-reset").addEventListener("click", function () { setWeekPicker(false); resetWeek(); });
     var weekTouch = null;
     $("pane-week").addEventListener("touchstart", function (event) {
-      if (event.touches.length !== 1) { weekTouch = null; return; }
+      if (event.touches.length !== 1 || event.target.closest(".week-nav, #week-picker")) { weekTouch = null; return; }
       var touch = event.touches[0];
       if (touch.clientX < 24 || touch.clientX > window.innerWidth - 24) { weekTouch = null; return; }
       weekTouch = {x: touch.clientX, y: touch.clientY, inGrid: $("grid-scroll").contains(event.target)};
@@ -1319,6 +1609,7 @@
         return;
       }
       if (!state.data || $("pane-week").hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable) return;
+      if (event.key === "Escape" && state.weekPickerOpen) { event.preventDefault(); setWeekPicker(false); $("week-label").focus(); return; }
       if ($("grid-scroll").contains(event.target) || event.target.closest(".dock")) return;
       if (event.key === "ArrowLeft") { event.preventDefault(); changeWeek(state.week - 1); }
       if (event.key === "ArrowRight") { event.preventDefault(); changeWeek(state.week + 1); }
@@ -1367,6 +1658,7 @@
     // 只更新卡片标记，不重建 DOM，保留读屏和键盘焦点。
     state.courseTimes.forEach(function (entry) { markCourseTime(entry[0], entry[1], entry[2]); });
     state.unitTimes.forEach(function (entry) { updateCurrentUnit(entry[0], entry[1], entry[2]); });
+    if (typeof state.refreshTodayHero === "function") state.refreshTodayHero();
   }, 60000);
   window.KegeAppReload = boot;
   boot();

@@ -23,8 +23,28 @@
     if (!TERMS.includes(term)) throw new RangeError("Unknown preview term");
     return rows.filter(function (row) { return row.semester === term; });
   }
+  function summarizeGrades(rows) {
+    var list = Array.isArray(rows) ? rows : [];
+    var totalCredits = 0, weightedSum = 0;
+    list.forEach(function (row) {
+      var credits = Number(row && row.credits);
+      var gpa = Number(row && row.gpa);
+      if (Number.isFinite(credits) && credits > 0 && Number.isFinite(gpa) && gpa >= 0) {
+        totalCredits += credits;
+        weightedSum += credits * gpa;
+      }
+    });
+    var avgGpa = totalCredits > 0 ? weightedSum / totalCredits : null;
+    return {
+      courseCount: list.length,
+      totalCredits: totalCredits,
+      avgGpa: avgGpa,
+      gpaText: avgGpa === null ? "—" : avgGpa.toFixed(2),
+      creditsText: totalCredits > 0 ? String(Number(totalCredits.toFixed(2))) : "0"
+    };
+  }
   function createView($, node, load, {direct = false} = {}) {
-    var page = $("grade-page"), term = $("grade-term"),
+    var page = $("grade-page"), term = $("grade-term"), summary = $("grade-summary"),
       list = $("grade-list"), retry = $("grade-retry"), status = $("grade-status"), title = $("grade-title");
     var ticket = 0, rows = null;
     if (!direct) TERMS.forEach(function (key) {
@@ -32,9 +52,34 @@
       option.value = key;
       term.appendChild(option);
     });
+    function renderSummary(result) {
+      if (!summary) return;
+      if (!result.length) {
+        summary.hidden = true;
+        summary.textContent = "";
+        return;
+      }
+      var stats = summarizeGrades(result);
+      summary.textContent = "";
+      var main = node("div", "grade-summary-main");
+      main.appendChild(node("span", "grade-summary-label", "平均绩点"));
+      main.appendChild(node("strong", "grade-summary-gpa", stats.gpaText));
+      var side = node("div", "grade-summary-side");
+      [["总学分", stats.creditsText], ["课程门数", stats.courseCount + " 门"]].forEach(function (item) {
+        var stat = node("div", "grade-summary-stat");
+        stat.appendChild(node("span", null, item[0]));
+        stat.appendChild(node("strong", null, item[1]));
+        side.appendChild(stat);
+      });
+      summary.appendChild(main);
+      summary.appendChild(side);
+      summary.appendChild(node("p", "grade-summary-note", "按当前列表学分加权本地计算，仅供参考，以教务处正式成绩单为准"));
+      summary.hidden = false;
+    }
     function showRows() {
       var result = direct ? rows : rowsForTerm(rows, term.value);
       list.textContent = "";
+      renderSummary(result);
       result.forEach(function (row) {
         var item = node("li", "grade-row"), metrics = node("dl", "grade-metrics");
         item.appendChild(node("h3", null, row.name));
@@ -55,6 +100,7 @@
       var stamp = ++ticket;
       status.textContent = direct ? "正在读取本机成绩…" : "正在加载成绩样例…";
       if (direct) $("grade-freshness").textContent = "";
+      if (summary) { summary.hidden = true; summary.textContent = ""; }
       list.textContent = "";
       list.setAttribute("aria-busy", "true");
       retry.hidden = true;
@@ -85,7 +131,7 @@
     retry.addEventListener("click", function () { title.focus({preventScroll: true}); refresh(); });
     return {enter: refresh, leave: function () { ++ticket; }};
   }
-  var service = {createPreviewLoader: createPreviewLoader, rowsForTerm: rowsForTerm, createView: createView};
+  var service = {createPreviewLoader: createPreviewLoader, rowsForTerm: rowsForTerm, summarizeGrades: summarizeGrades, createView: createView};
   if (typeof module !== "undefined") module.exports = service;
   else window.KegeGrades = service;
 }());

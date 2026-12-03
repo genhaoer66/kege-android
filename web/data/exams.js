@@ -4,6 +4,20 @@
   var BATCH = {final: "期末考试", retake: "重修考试"};
   var STATUS = {scheduled: "已排定", pending: "待安排", finished: "已结束"};
   var has = function (object, key) { return Object.prototype.hasOwnProperty.call(object, key); };
+  function toneOf(name) {
+    var hash = 0, text = String(name || "");
+    for (var i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+    return hash % 10;
+  }
+  function examDaysLeft(isoDate) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || ""));
+    if (!m) return null;
+    var examUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    var todayIso = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    var t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(todayIso);
+    var todayUtc = Date.UTC(Number(t[1]), Number(t[2]) - 1, Number(t[3]));
+    return Math.round((examUtc - todayUtc) / 86400000);
+  }
 
   function createPreviewQuery(load, parse, now) {
     var catalog;
@@ -198,14 +212,26 @@
         var item = node("li", "exam-item"), date = node("div", "exam-date"),
           detail = node("div", "exam-detail"), heading = node("div", "exam-item-heading"),
           chip = node("span", "exam-state", STATUS[row.status]);
+        item.setAttribute("data-tone", String(toneOf(row.name)));
+        item.setAttribute("data-status", row.status);
         if (row.date) {
           var day = node("time", null, row.date.slice(5).replace("-", "月") + "日");
           day.dateTime = row.date;
           date.appendChild(day);
           date.appendChild(node("span", null, row.date.slice(0, 4) + "年"));
+          if (row.status === "scheduled") {
+            var left = examDaysLeft(row.date);
+            if (left !== null && left >= 0) {
+              date.appendChild(node("span", "exam-countdown", left === 0 ? "今天考试" : left === 1 ? "明天考试" : "还有 " + left + " 天"));
+            }
+          }
         } else {
           date.appendChild(node("strong", null, "日期待定"));
         }
+        var dot = document.createElement("i");
+        dot.className = "exam-dot";
+        dot.setAttribute("aria-hidden", "true");
+        heading.appendChild(dot);
         heading.appendChild(node("h3", null, row.name));
         chip.setAttribute("data-status", row.status);
         heading.appendChild(chip);

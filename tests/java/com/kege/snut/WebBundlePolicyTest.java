@@ -35,10 +35,12 @@ public final class WebBundlePolicyTest {
                 "https://060131.xyz/static/updates/bundle-r2/style.css?v=2", "060131.xyz"),
                 "query rejected");
 
-        check(WebBundlePolicy.isOfferApplicable(4, 1, 2, 4), "newer rev on compatible app accepted");
-        check(!WebBundlePolicy.isOfferApplicable(4, 2, 2, 4), "same rev rejected");
-        check(!WebBundlePolicy.isOfferApplicable(4, 1, 1, 4), "bundled rev not re-offered");
-        check(!WebBundlePolicy.isOfferApplicable(3, 1, 2, 4), "older app below minAppCode rejected");
+        int base = WebBundlePolicy.BUNDLED_REVISION;
+        check(WebBundlePolicy.isOfferApplicable(4, base, base + 1, 4), "newer rev on compatible app accepted");
+        check(!WebBundlePolicy.isOfferApplicable(4, base + 1, base + 1, 4), "same rev rejected");
+        check(!WebBundlePolicy.isOfferApplicable(4, base, base, 4), "bundled rev not re-offered");
+        check(!WebBundlePolicy.isOfferApplicable(4, base, Math.max(1, base - 1), 4), "older rev rejected");
+        check(!WebBundlePolicy.isOfferApplicable(3, base, base + 1, 4), "older app below minAppCode rejected");
 
         byte[] sample = "hello kege".getBytes(StandardCharsets.UTF_8);
         String h1 = WebBundlePolicy.sha256Hex(sample);

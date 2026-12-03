@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const {readFileSync} = require("node:fs");
 const {join} = require("node:path");
 const {test} = require("node:test");
+const vm = require("node:vm");
 const {parseProfileTable, ProfileParseError, parseStudentDetail, parseHomeProfile} = require("../web/native/parse_profile.js");
 const golden = require("../contract/golden/profile_synthetic.json");
 const fixture = readFileSync(join(__dirname, "../contract/fixtures/profile_synthetic.html"), "utf8");
@@ -44,4 +45,13 @@ test("student detail rejects missing required fields and home profile extracts h
   const home = '<div class="personal-list"><a href="/eams/security/my.action" class="personal-name"> 示例同学(190000000001) </a></div>';
   assert.deepEqual(parseHomeProfile(home), {name: "示例同学", studentId: "190000000001"});
   assert.equal(parseHomeProfile("<html><title>教务首页</title></html>"), null);
+});
+
+test("WebView global script context exposes kegeReadMatchedTable for parseStudentDetail", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(readFileSync(join(__dirname, "../web/native/parse_html_table.js"), "utf8"), ctx);
+  vm.runInContext(readFileSync(join(__dirname, "../web/native/parse_profile.js"), "utf8"), ctx);
+  assert.equal(typeof ctx.kegeReadKnownRows, "function");
+  assert.equal(typeof ctx.kegeReadMatchedTable, "function");
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.KegeProfile.parseStudentDetail(detailFixture))), detailGolden);
 });

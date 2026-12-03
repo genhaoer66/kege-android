@@ -6,7 +6,7 @@
 <title>课格</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#17407F">
+<meta name="theme-color" content="#F6F7F9">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23133A78'/%3E%3Crect x='10' y='10' width='20' height='20' rx='4' fill='%232355A3'/%3E%3Crect x='34' y='10' width='20' height='20' rx='4' fill='%23FFD84D'/%3E%3Crect x='10' y='34' width='20' height='20' rx='4' fill='%232355A3'/%3E%3Crect x='34' y='34' width='20' height='20' rx='4' fill='%232355A3'/%3E%3Cg fill='none' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M24 16.5C24 15 22.5 14.5 20 14.5C17.2 14.5 16 15.7 16 17.3C16 19 17.5 19.6 20 20C22.5 20.4 24 21 24 22.8C24 24.4 22.5 25.5 20 25.5C17.5 25.5 16 24.8 15.8 23.5' stroke='%23FFFFFF'/%3E%3Cpath d='M39.8 25.3V14.7L48.2 25.3V14.7' stroke='%230F2D5E'/%3E%3Cpath d='M16 38.8V45.5C16 48.2 17.7 49.5 20 49.5C22.3 49.5 24 48.2 24 45.5V38.8M39.2 39.2H48.8M44 39.2V49.3' stroke='%23C7DCFF'/%3E%3C/g%3E%3C/svg%3E">
@@ -109,9 +109,10 @@
 <div class="estimate-line"><span id="stale-sync-text" role="status"></span><button id="stale-sync-goto" type="button">去重新登录</button></div>
 </section>
 <main id="course-layout" class="container layout">
-<section id="pane-today" role="tabpanel" aria-labelledby="tab-today" tabindex="0"><p id="today-date" class="date-line"></p><h2 id="today-title"></h2><div id="today-list"></div><div class="custom-course-bar"><button id="add-course-btn" type="button" class="secondary add-course-btn">＋ 添加课程</button></div><p id="poem" class="poem"></p></section>
+<section id="pane-today" role="tabpanel" aria-labelledby="tab-today" tabindex="0"><p id="today-date" class="date-line"></p><h2 id="today-title"></h2><div id="day-strip" class="day-strip" role="group" aria-label="切换星期" hidden></div><div id="today-hero" class="today-hero" hidden></div><div id="today-list"></div><div class="custom-course-bar"><button id="add-course-btn" type="button" class="secondary add-course-btn">＋ 添加课程</button></div><p id="poem" class="poem"></p></section>
 <section id="pane-week" role="tabpanel" aria-labelledby="tab-week" tabindex="0" hidden>
-<nav class="week-nav" aria-label="周次"><button id="week-prev" class="arrow" type="button" aria-label="上一周">‹</button><div class="week-center"><button id="week-label" type="button" title="回到本周"></button><button id="week-reset" type="button" hidden>回到本周</button></div><button id="week-next" class="arrow" type="button" aria-label="下一周">›</button></nav>
+<nav class="week-nav" aria-label="周次"><button id="week-prev" class="arrow" type="button" aria-label="上一周">‹</button><div class="week-center"><button id="week-label" type="button" title="选择周次" aria-expanded="false" aria-controls="week-picker"></button><button id="week-reset" type="button" hidden>回到本周</button></div><button id="week-next" class="arrow" type="button" aria-label="下一周">›</button></nav>
+<div id="week-picker" class="week-picker" role="region" aria-label="选择教学周" hidden><div id="week-picker-grid" class="week-picker-grid" role="group" aria-label="周次列表"></div></div>
 <p id="week-summary" class="week-summary" aria-live="polite"></p><div id="grid-scroll" class="grid-scroll" tabindex="0" role="region" aria-label="周课表"><table id="grid"></table></div><p id="grid-hint" class="grid-hint" hidden>左右滑动查看周末</p>
 </section></main><footer id="footer" class="container"></footer>
 <main id="exam-page" class="container exam-page" aria-labelledby="exam-title" hidden>
@@ -152,6 +153,7 @@
     <div class="direct-picker-row"><select id="grade-picker"><option value="current">学校默认学期</option></select><button id="grade-refresh" type="button" class="secondary">刷新</button></div>
         <p id="grade-round-status" role="status"></p></div>
 <p id="grade-freshness"></p>
+<section id="grade-summary" class="grade-summary" aria-label="成绩绩点汇总" hidden></section>
 <p id="grade-status" class="exam-result-message" role="status"></p>
 <button id="grade-retry" type="button" class="secondary" hidden>重试</button>
 <ul id="grade-list" class="exam-list" aria-label="成绩记录"></ul>
@@ -181,11 +183,11 @@
 <div><dt>班级</dt><dd id="profile-class">—</dd></div>
 <div><dt>校区</dt><dd id="profile-campus">—</dd></div>
 </dl>
-<p id="profile-sync-hint" class="profile-sync-hint" hidden>重新登录教务系统后，可自动同步完整学籍信息与校园时光。</p>
+<div id="profile-sync-hint" class="profile-sync-hint" hidden><p>重新登录教务系统后，可自动同步完整学籍信息与校园时光。</p><button id="profile-sync-btn" type="button" class="secondary profile-sync-btn">去重新登录补全</button></div>
 </section>
 <ul class="settings-list">
 <li><button id="settings-row-account" type="button" class="settings-row" aria-controls="account-settings" data-settings-target="account-settings"><span class="settings-row-copy"><span class="settings-row-title">账号与同步</span><span class="settings-row-summary" id="account-summary">重新登录、退出登录并清除</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
-<li><button id="settings-row-appearance" type="button" class="settings-row" aria-controls="appearance-settings" data-settings-target="appearance-settings"><span class="settings-row-copy"><span class="settings-row-title">外观</span><span class="settings-row-summary" id="theme-summary">蓝图</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
+<li><button id="settings-row-appearance" type="button" class="settings-row" aria-controls="appearance-settings" data-settings-target="appearance-settings"><span class="settings-row-copy"><span class="settings-row-title">外观</span><span class="settings-row-summary" id="theme-summary">色块日历 · 跟随系统</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
 <li><button id="settings-row-about" type="button" class="settings-row" aria-controls="about-settings" data-settings-target="about-settings"><span class="settings-row-copy"><span class="settings-row-title">关于与隐私</span><span class="settings-row-summary">应用信息与隐私说明</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
 <li><button id="settings-row-diagnostic" type="button" class="settings-row" aria-controls="diagnostic-settings" data-settings-target="diagnostic-settings"><span class="settings-row-copy"><span class="settings-row-title">脱敏诊断</span><span class="settings-row-summary">查看同步阶段与结果</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
 </ul>
@@ -199,15 +201,22 @@
 <section id="appearance-settings" class="settings-subpage" role="region" aria-labelledby="settings-appearance-title" hidden>
 <button class="settings-back" type="button" aria-label="返回我的" data-settings-back>‹ 我的</button>
 <h2 id="settings-appearance-title" tabindex="-1">外观</h2>
+<h3 class="appearance-heading">界面风格</h3>
 <div id="theme-options" role="radiogroup" aria-label="界面风格">
-<button type="button" role="radio" data-theme="blueprint" aria-checked="true" tabindex="0"><span class="theme-preview" data-theme="blueprint" aria-hidden="true"></span>蓝图</button>
+<button type="button" role="radio" data-theme="colorgrid" aria-checked="true" tabindex="0"><span class="theme-preview" data-theme="colorgrid" aria-hidden="true"></span>色块日历</button>
+<button type="button" role="radio" data-theme="drafting" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="drafting" aria-hidden="true"></span>工程图纸</button>
+<button type="button" role="radio" data-theme="timetable" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="timetable" aria-hidden="true"></span>发车时刻表</button>
 <button type="button" role="radio" data-theme="claude" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="claude" aria-hidden="true"></span>Claude</button>
 <button type="button" role="radio" data-theme="codex" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="codex" aria-hidden="true"></span>Codex</button>
 <button type="button" role="radio" data-theme="deepseek" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="deepseek" aria-hidden="true"></span>DeepSeek</button>
 <button type="button" role="radio" data-theme="matcha" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="matcha" aria-hidden="true"></span>抹茶</button>
 <button type="button" role="radio" data-theme="bauhaus" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="bauhaus" aria-hidden="true"></span>包豪斯</button>
-<button type="button" role="radio" data-theme="amber" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="amber" aria-hidden="true"></span>暗房</button>
-<button type="button" role="radio" data-theme="aurora" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="aurora" aria-hidden="true"></span>极光</button>
+</div>
+<h3 class="appearance-heading">明暗模式</h3>
+<div id="scheme-options" role="radiogroup" aria-label="明暗模式">
+<button type="button" role="radio" data-scheme="system" aria-checked="true" tabindex="0">跟随系统</button>
+<button type="button" role="radio" data-scheme="light" aria-checked="false" tabindex="-1">浅色</button>
+<button type="button" role="radio" data-scheme="dark" aria-checked="false" tabindex="-1">深色</button>
 </div></section>
 <section id="about-settings" class="settings-subpage" role="region" aria-labelledby="settings-about-title" hidden>
 <button class="settings-back" type="button" aria-label="返回我的" data-settings-back>‹ 我的</button>
@@ -230,10 +239,10 @@
 <p id="settings-error" role="alert" hidden></p><div class="settings-actions"><button id="settings-cancel" type="button">取消</button><button class="primary" id="settings-save" type="button" disabled>保存</button></div></dialog>
 <dialog id="custom-course-dialog" class="settings-panel custom-course-dialog" aria-labelledby="custom-course-title"><h2 id="custom-course-title">添加课程</h2><p>仅保存在本机当前学期课表中，可导出到系统日历，不影响教务原始数据。</p><form id="custom-course-form" novalidate><label for="custom-course-name">课程名称</label><input id="custom-course-name" name="name" type="text" maxlength="80" autocomplete="off" placeholder="例如 英语角 / 选修辅导" required><div class="custom-course-grid"><div><label for="custom-course-day">星期</label><select id="custom-course-day" name="day"><option value="0">周一</option><option value="1">周二</option><option value="2">周三</option><option value="3">周四</option><option value="4">周五</option><option value="5">周六</option><option value="6">周日</option></select></div><div><label for="custom-course-start">开始节次</label><select id="custom-course-start" name="start"></select></div><div><label for="custom-course-end">结束节次</label><select id="custom-course-end" name="end"></select></div></div><label for="custom-course-weeks">上课周次</label><input id="custom-course-weeks" name="weeks" type="text" maxlength="60" autocomplete="off" placeholder="例如 1-16、1-8单 或 1,3,5-8"><div class="week-presets" role="group" aria-label="快捷周次"><button type="button" data-week-preset="all">全学期</button><button type="button" data-week-preset="odd">仅单周</button><button type="button" data-week-preset="even">仅双周</button><button type="button" data-week-preset="current">仅本周</button></div><div class="custom-course-pair"><div><label for="custom-course-room">上课教室（可选）</label><input id="custom-course-room" name="room" type="text" maxlength="80" autocomplete="off" placeholder="留空显示教室待定"></div><div><label for="custom-course-teachers">教师（可选）</label><input id="custom-course-teachers" name="teachers" type="text" maxlength="80" autocomplete="off" placeholder="留空显示自添课程"></div></div><p id="custom-course-conflict" class="custom-course-conflict" role="status" hidden></p><p id="custom-course-error" class="custom-course-error" role="alert" hidden></p><div class="settings-actions"><button id="custom-course-cancel" type="button">取消</button><button class="primary" id="custom-course-save" type="submit">保存课程</button></div></form></dialog>
 <nav class="dock" aria-label="主导航"><div class="dock-inner container">
-<button id="course-entry" type="button" aria-controls="course-layout" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span>课表</span></button>
-<button id="exam-entry" type="button" aria-controls="exam-page"><svg class="icon" aria-hidden="true"><use href="#i-exam"/></svg><span>考试</span></button>
-<button id="grade-entry" type="button" aria-controls="grade-page"><svg class="icon" aria-hidden="true"><use href="#i-grade"/></svg><span>成绩</span></button>
-<button id="settings-entry" type="button" aria-controls="settings-page"><svg class="icon" aria-hidden="true"><use href="#i-person"/></svg><span>我的</span></button>
+<button id="course-entry" type="button" aria-controls="course-layout" aria-current="page"><span class="dock-pill"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg></span><span>课表</span></button>
+<button id="exam-entry" type="button" aria-controls="exam-page"><span class="dock-pill"><svg class="icon" aria-hidden="true"><use href="#i-exam"/></svg></span><span>考试</span></button>
+<button id="grade-entry" type="button" aria-controls="grade-page"><span class="dock-pill"><svg class="icon" aria-hidden="true"><use href="#i-grade"/></svg></span><span>成绩</span></button>
+<button id="settings-entry" type="button" aria-controls="settings-page"><span class="dock-pill"><svg class="icon" aria-hidden="true"><use href="#i-person"/></svg></span><span>我的</span></button>
 </div></nav>
 </div>
 <div id="logout-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-logout></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-title"><h2 id="logout-title">退出登录？</h2><p>将清除本机保存的登录信息、会话及全部课表、考试和成绩缓存。</p><p id="logout-error" role="alert" hidden></p><div class="logout-actions"><button id="logout-cancel" type="button">取消</button><button class="primary" id="logout-confirm" type="button">确认退出</button></div></section></div>

@@ -96,11 +96,18 @@ class DockMarkupTest(unittest.TestCase):
                 self.assertNotIn("theme-select", markup.by_id)
                 options = markup.by_id["theme-options"][1]
                 self.assertEqual((options["role"], options["aria-label"]), ("radiogroup", "界面风格"))
-                self.assertEqual([b["data-theme"] for b in markup.radios],
-                                 ["blueprint", "claude", "codex", "deepseek",
-                                  "matcha", "bauhaus", "amber", "aurora"])
-                self.assertEqual([(b["aria-checked"], b["tabindex"]) for b in markup.radios],
+                theme_radios = [b for b in markup.radios if "data-theme" in b]
+                scheme_radios = [b for b in markup.radios if "data-scheme" in b]
+                self.assertEqual([b["data-theme"] for b in theme_radios],
+                                 ["colorgrid", "drafting", "timetable", "claude", "codex", "deepseek", "matcha", "bauhaus"])
+                self.assertEqual([(b["aria-checked"], b["tabindex"]) for b in theme_radios],
                                  [("true", "0")] + [("false", "-1")] * 7)
+                scheme_options = markup.by_id["scheme-options"][1]
+                self.assertEqual((scheme_options["role"], scheme_options["aria-label"]), ("radiogroup", "明暗模式"))
+                self.assertEqual([b["data-scheme"] for b in scheme_radios],
+                                 ["system", "light", "dark"])
+                self.assertEqual([(b["aria-checked"], b["tabindex"]) for b in scheme_radios],
+                                 [("true", "0"), ("false", "-1"), ("false", "-1")])
                 self.assertIn("course-menu", markup.ancestors["semester-estimate"])
                 self.assertIn("hidden", markup.by_id["semester-estimate"][1])
                 self.assertIn("hidden", markup.by_id["semester-adjustments"][1])
@@ -124,7 +131,7 @@ class DockMarkupTest(unittest.TestCase):
     def test_settings_overview_and_four_subpages_are_shared(self):
         groups = (
             ("account", "account-settings", "账号与同步", "重新登录、退出登录并清除"),
-            ("appearance", "appearance-settings", "外观", "蓝图"),
+            ("appearance", "appearance-settings", "外观", "色块日历 · 跟随系统"),
             ("about", "about-settings", "关于与隐私", "应用信息与隐私说明"),
             ("diagnostic", "diagnostic-settings", "脱敏诊断", "查看同步阶段与结果"),
         )
@@ -161,6 +168,7 @@ class DockMarkupTest(unittest.TestCase):
                 for key in ("relogin", "logout-button", "app-sync-status"):
                     self.assertIn("account-settings", markup.ancestors[key])
                 self.assertIn("appearance-settings", markup.ancestors["theme-options"])
+                self.assertIn("appearance-settings", markup.ancestors["scheme-options"])
                 self.assertIn("about-settings", markup.ancestors["privacy-summary"])
                 if entry.endswith("direct_login.html"):
                     self.assertIn("diagnostic-settings", markup.ancestors["settings-diagnostic-slot"])

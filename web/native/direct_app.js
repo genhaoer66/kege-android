@@ -147,6 +147,7 @@ function renderProfileCard() {
   $("profile-meta").hidden = !hasDetail;
   $("profile-sync-hint").hidden = hasDetail && Boolean(journey);
 }
+window.KegeRefreshProfileCard = renderProfileCard;
 // Why the school showed no grades decides what the student should do next.
 const unpublishedMessage = () => {
   if (gradeApi.unpublishedReason(gradePicker.value) === "GRADE_EVALUATION_REQUIRED") {
@@ -286,6 +287,7 @@ $("risk-toggle").onclick = () => {
   $("risk-toggle").setAttribute("aria-expanded", String(!details.hidden));
   $("risk-toggle").textContent = details.hidden ? "了解详情" : "收起详情";
 };
+if ($("profile-sync-btn")) $("profile-sync-btn").onclick = () => showLogin();
 $("refresh-captcha").onclick = () => prefetch(true);
 function showLogin() {
   if (busy) return;

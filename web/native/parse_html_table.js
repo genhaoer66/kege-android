@@ -128,5 +128,8 @@ function readKnownRows(source, expectedColumns, ErrorType, options) {
 }
 
 if (typeof module !== "undefined") module.exports = {readKnownRows, readMatchedTable};
-else globalThis.kegeReadKnownRows = readKnownRows;
+else {
+  globalThis.kegeReadKnownRows = readKnownRows;
+  globalThis.kegeReadMatchedTable = readMatchedTable;
+}
 }());
