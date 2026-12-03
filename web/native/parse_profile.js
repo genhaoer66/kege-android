@@ -22,7 +22,9 @@ const DETAIL_FIELDS = [
   ["专业", "major"],
   ["所属校区", "campus"],
   ["所属班级", "className"],
-  ["学籍状态", "status"]
+  ["学籍状态", "status"],
+  ["入校时间", "enrollDate"],
+  ["毕业时间", "graduateDate"]
 ];
 const HOME_NAME_RE = /<a\b[^>]*\bclass\s*=\s*["'][^"']*\bpersonal-name\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i;
 const NAME_ID_RE = /^(.+?)\(([0-9A-Za-z_-]{4,24})\)$/;

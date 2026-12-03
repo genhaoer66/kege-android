@@ -59,8 +59,45 @@ function hasCachedProfileFor(studentId) {
   return Boolean(
     cached &&
     cached.studentId === studentId &&
-    (cached.college || cached.major || cached.className)
+    (cached.college || cached.major || cached.className) &&
+    cached.enrollDate &&
+    cached.graduateDate
   );
+}
+function parseIsoDayUtc(iso) {
+  const m = typeof iso === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return null;
+  const ts = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isFinite(ts) ? ts : null;
+}
+function todayBeijingUtc() {
+  const iso = globalThis.KegeDirectCalendar?.todayInBeijing
+    ? globalThis.KegeDirectCalendar.todayInBeijing(new Date())
+    : new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  return parseIsoDayUtc(iso);
+}
+function formatSnutJourney(name, enrollDate, graduateDate) {
+  const start = parseIsoDayUtc(enrollDate);
+  const end = parseIsoDayUtc(graduateDate);
+  const today = todayBeijingUtc();
+  if (start === null || end === null || today === null || end <= start) return null;
+  const DAY = 86400000;
+  const who = name || "同学";
+  const elapsed = Math.floor((today - start) / DAY);
+  const remaining = Math.floor((end - today) / DAY);
+  const total = Math.max(1, Math.floor((end - start) / DAY));
+  const percent = Math.max(0, Math.min(100, Math.round((elapsed / total) * 100)));
+  let text;
+  if (elapsed < 0) {
+    text = `你好，${who}，距离入校还有 ${Math.abs(elapsed)} 天，距离毕业还有 ${remaining} 天`;
+  } else if (remaining > 0) {
+    text = `你好，${who}，这是你在陕理工的第 ${elapsed + 1} 天，距离毕业还有 ${remaining} 天`;
+  } else if (remaining === 0) {
+    text = `你好，${who}，这是你在陕理工的第 ${elapsed + 1} 天，今天是毕业日`;
+  } else {
+    text = `你好，${who}，你已从陕理工毕业 ${Math.abs(remaining)} 天`;
+  }
+  return {text, percent, span: `${enrollDate} ~ ${graduateDate}`};
 }
 function syncScreenSecurity() {
   const secure = !$("login").hidden || $("app").hidden;
@@ -80,6 +117,7 @@ function renderProfileCard() {
   const name = (profile?.name || "").trim();
   const studentId = (profile?.studentId || "").trim();
   const hasDetail = Boolean(profile?.college || profile?.major || profile?.className);
+  const journey = formatSnutJourney(name, profile?.enrollDate, profile?.graduateDate);
   $("profile-avatar").textContent = name ? name.slice(0, 1) : "我";
   $("profile-name").textContent = name || (studentId ? "已登录同学" : "未同步个人信息");
   $("profile-student-id").textContent = studentId || "未同步";
@@ -89,14 +127,25 @@ function renderProfileCard() {
   const statusBadge = $("profile-status");
   statusBadge.textContent = profile?.status || "";
   statusBadge.hidden = !profile?.status;
+  if ($("profile-detail-name")) $("profile-detail-name").textContent = name || "—";
+  if ($("profile-gender")) $("profile-gender").textContent = profile?.gender || "—";
   $("profile-college").textContent = profile?.college || "—";
   $("profile-major").textContent = profile?.major || "—";
   $("profile-class").textContent = profile?.className || "—";
   $("profile-grade").textContent = profile?.grade || "—";
   $("profile-campus").textContent = profile?.campus || "—";
   $("profile-education").textContent = profile?.education || "—";
+  const journeyBox = $("profile-journey");
+  if (journeyBox) {
+    journeyBox.hidden = !journey;
+    if (journey) {
+      $("profile-journey-text").textContent = journey.text;
+      $("profile-journey-progress").value = journey.percent;
+      $("profile-journey-span").textContent = journey.span;
+    }
+  }
   $("profile-meta").hidden = !hasDetail;
-  $("profile-sync-hint").hidden = hasDetail;
+  $("profile-sync-hint").hidden = hasDetail && Boolean(journey);
 }
 // Why the school showed no grades decides what the student should do next.
 const unpublishedMessage = () => {

@@ -167,15 +167,21 @@
 <p id="profile-subtitle" class="profile-subtitle">学号：<span id="profile-student-id">未同步</span></p>
 </div>
 </div>
+<div id="profile-journey" class="profile-journey" hidden>
+<p id="profile-journey-text" class="profile-journey-text"></p>
+<div class="profile-journey-bar"><progress id="profile-journey-progress" max="100" value="0" aria-label="在校进度"></progress><span id="profile-journey-span" class="profile-journey-span"></span></div>
+</div>
 <dl id="profile-meta" class="profile-meta" hidden>
+<div><dt>姓名</dt><dd id="profile-detail-name">—</dd></div>
+<div><dt>性别</dt><dd id="profile-gender">—</dd></div>
+<div><dt>学历层次</dt><dd id="profile-education">—</dd></div>
+<div><dt>年级</dt><dd id="profile-grade">—</dd></div>
 <div><dt>院系</dt><dd id="profile-college">—</dd></div>
 <div><dt>专业</dt><dd id="profile-major">—</dd></div>
 <div><dt>班级</dt><dd id="profile-class">—</dd></div>
-<div><dt>年级</dt><dd id="profile-grade">—</dd></div>
 <div><dt>校区</dt><dd id="profile-campus">—</dd></div>
-<div><dt>层次</dt><dd id="profile-education">—</dd></div>
 </dl>
-<p id="profile-sync-hint" class="profile-sync-hint" hidden>重新登录教务系统后，可自动同步完整姓名与学籍信息。</p>
+<p id="profile-sync-hint" class="profile-sync-hint" hidden>重新登录教务系统后，可自动同步完整学籍信息与校园时光。</p>
 </section>
 <ul class="settings-list">
 <li><button id="settings-row-account" type="button" class="settings-row" aria-controls="account-settings" data-settings-target="account-settings"><span class="settings-row-copy"><span class="settings-row-title">账号与同步</span><span class="settings-row-summary" id="account-summary">重新登录、退出登录并清除</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>

@@ -60,6 +60,8 @@ class ProfileTableTest(unittest.TestCase):
         self.assertEqual(result["college"], "示例工学院")
         self.assertEqual(result["major"], "示例工程")
         self.assertEqual(result["className"], "2401")
+        self.assertEqual(result["enrollDate"], "2024-09-01")
+        self.assertEqual(result["graduateDate"], "2028-07-01")
         self.assertNotIn("FIXTURE-", json.dumps(result, ensure_ascii=False))
 
     def test_home_profile_extracts_name_and_student_id(self):

@@ -1320,8 +1320,9 @@ test("direct app reuses cached profile for same studentId and scopes FLAG_SECURE
     return nodes.get(id);
   };
   let savedProfile = JSON.stringify({
-    studentId: "190000000001", name: "示例同学", role: "学生",
-    college: "示例工学院", major: "示例工程", className: "2401"
+    studentId: "190000000001", name: "示例同学", role: "学生", gender: "男", education: "本科",
+    college: "示例工学院", major: "示例工程", className: "2401",
+    enrollDate: "2024-09-01", graduateDate: "2028-07-01"
   });
   let detailCalls = 0;
   let saveProfileCalls = 0;
@@ -1382,6 +1383,11 @@ test("direct app reuses cached profile for same studentId and scopes FLAG_SECURE
   });
 
   // Same studentId re-login: reuses local cached profile and skips studentDetail()
+  assert.equal(get("profile-journey").hidden, false);
+  assert.match(get("profile-journey-text").textContent, /^你好，示例同学，这是你在陕理工的第 \d+ 天，距离毕业还有 \d+ 天$/);
+  assert.equal(get("profile-detail-name").textContent, "示例同学");
+  assert.equal(get("profile-gender").textContent, "男");
+  assert.equal(get("profile-education").textContent, "本科");
   hooks.KegeDirectSync();
   assert.equal(secureStates.at(-1), true);
   get("username").value = "190000000001";

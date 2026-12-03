@@ -22,6 +22,8 @@ DETAIL_FIELDS = (
     ("所属校区", "campus"),
     ("所属班级", "className"),
     ("学籍状态", "status"),
+    ("入校时间", "enrollDate"),
+    ("毕业时间", "graduateDate"),
 )
 _HOME_NAME_RE = re.compile(
     r'<a\b[^>]*\bclass\s*=\s*["\'][^"\']*\bpersonal-name\b[^"\']*["\'][^>]*>([\s\S]*?)</a>',
