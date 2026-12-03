@@ -21,6 +21,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.zip.GZIPInputStream;
 
 /**
  * HTTPS app updater for the direct variant.
@@ -29,15 +31,16 @@ import java.util.concurrent.Executors;
  */
 public final class DirectUpdater {
     static final int INSTALL_REQUEST_CODE = 101;
-    private static final int CONNECT_TIMEOUT_MS = 15_000;
-    private static final int READ_TIMEOUT_MS = 30_000;
+    private static final int CONNECT_TIMEOUT_MS = 8_000;
+    private static final int READ_TIMEOUT_MS = 15_000;
+    private static final int APK_READ_TIMEOUT_MS = 30_000;
     private static final int NOTICE_TIMEOUT_MS = 5_000;
 
     private final Activity activity;
     private final WebView web;
     private final WebBundleManager bundles;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService worker = Executors.newFixedThreadPool(4);
     private final Runnable expireHandoff = () -> closeHandoff("更新读取授权已过期");
 
     private UpdateManifest.Candidate pendingCandidate;
@@ -128,9 +131,8 @@ public final class DirectUpdater {
         String pinned = defaultManifestUrl().trim();
         if (pinned.isEmpty() || bundles == null) return;
         synchronized (this) {
-            if (backgroundChecked || busy) return;
+            if (backgroundChecked) return;
             backgroundChecked = true;
-            busy = true;
         }
         try {
             worker.execute(() -> {
@@ -145,18 +147,9 @@ public final class DirectUpdater {
                             .put("notes", res.notes)
                             .put("message", "已就绪在线界面更新，点击即可应用"));
                     }
-                } catch (Exception ignored) {
-                } finally {
-                    synchronized (this) {
-                        busy = false;
-                    }
-                }
+                } catch (Exception ignored) { }
             });
-        } catch (RuntimeException ignored) {
-            synchronized (this) {
-                busy = false;
-            }
-        }
+        } catch (RuntimeException ignored) { }
     }
 
     @JavascriptInterface public void checkUpdate(String suppliedUrl) {
@@ -193,14 +186,19 @@ public final class DirectUpdater {
             if (installedCode <= 0) throw new IllegalStateException("无法读取当前应用版本号");
             UpdateApkStaging.pruneAbandoned(
                 UpdateApkStaging.dedicatedDirectory(activity.getCacheDir()).toFile());
+            // 并发预拉取 bundle.json，避免无新版 APK 时再串行等待一次完整往返。
+            Future<WebBundleManager.SyncResult> bundleFuture = bundles == null ? null : worker.submit(() -> {
+                try { return bundles.syncFromApkManifestUri(manifestUri); }
+                catch (Exception ignored) { return null; }
+            });
             byte[] manifestBytes = downloadBytes(manifestUri, UpdateManifestJson.MAX_BYTES);
             UpdateManifest.Candidate candidate = UpdateManifest.selectJson(
                 manifestBytes, installedCode, manifestUri.getHost());
             if (candidate == null) {
-                if (bundles != null) {
+                if (bundleFuture != null) {
                     try {
-                        WebBundleManager.SyncResult res = bundles.syncFromApkManifestUri(manifestUri);
-                        if (res.updated) {
+                        WebBundleManager.SyncResult res = bundleFuture.get();
+                        if (res != null && res.updated) {
                             emit(json("bundle_ready")
                                 .put("rev", res.rev)
                                 .put("notes", res.notes)
@@ -217,6 +215,7 @@ public final class DirectUpdater {
                     .put("message", "当前已是最新版本（v" + currentVersionName() + "）"));
                 return;
             }
+            if (bundleFuture != null) bundleFuture.cancel(false);
             synchronized (this) {
                 pendingCandidate = candidate;
             }
@@ -260,7 +259,7 @@ public final class DirectUpdater {
                 return;
             }
             URI apkUri = URI.create(candidate.apkUrl);
-            HttpURLConnection conn = openHttps(apkUri);
+            HttpURLConnection conn = openHttps(apkUri, CONNECT_TIMEOUT_MS, APK_READ_TIMEOUT_MS, false);
             try {
                 int status = conn.getResponseCode();
                 if (status != 200) throw new IOException(httpError(status));
@@ -345,18 +344,14 @@ public final class DirectUpdater {
         return uri;
     }
 
-    private static HttpURLConnection openHttps(URI uri) throws IOException {
-        return openHttps(uri, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
-    }
-
-    private static HttpURLConnection openHttps(URI uri, int connectTimeoutMs, int readTimeoutMs) throws IOException {
+    private static HttpURLConnection openHttps(URI uri, int connectTimeoutMs, int readTimeoutMs, boolean allowGzip) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
         conn.setInstanceFollowRedirects(false);
         conn.setUseCaches(false);
         conn.setConnectTimeout(connectTimeoutMs);
         conn.setReadTimeout(readTimeoutMs);
         conn.setRequestMethod("GET");
-        conn.setRequestProperty("Accept-Encoding", "identity");
+        conn.setRequestProperty("Accept-Encoding", allowGzip ? "gzip" : "identity");
         return conn;
     }
 
@@ -365,13 +360,16 @@ public final class DirectUpdater {
     }
 
     private static byte[] downloadBytes(URI uri, int maxBytes, int timeoutMs) throws IOException {
-        HttpURLConnection conn = openHttps(uri, Math.min(CONNECT_TIMEOUT_MS, timeoutMs), timeoutMs);
+        HttpURLConnection conn = openHttps(uri, Math.min(CONNECT_TIMEOUT_MS, timeoutMs), timeoutMs, true);
         try {
             int status = conn.getResponseCode();
             if (status != 200) throw new IOException(httpError(status));
+            boolean gzip = "gzip".equalsIgnoreCase(conn.getContentEncoding());
             long len = conn.getContentLengthLong();
-            if (len > maxBytes) throw new IOException("更新清单体积超出限制");
-            try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            if (!gzip && len > maxBytes) throw new IOException("更新清单体积超出限制");
+            try (InputStream raw = conn.getInputStream();
+                 InputStream in = gzip ? new GZIPInputStream(raw) : raw;
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[4096];
                 int read;
                 while ((read = in.read(buf)) != -1) {

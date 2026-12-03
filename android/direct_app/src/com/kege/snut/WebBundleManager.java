@@ -14,10 +14,17 @@ import java.net.HttpURLConnection;
 import java.net.Proxy;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.zip.GZIPInputStream;
 
 /**
  * Manages verified online WebBundle asset overrides inside app-private storage.
@@ -27,8 +34,9 @@ import java.util.UUID;
 final class WebBundleManager {
     private static final String ROOT_DIR = "web_bundle";
     private static final String ACTIVE_META = "active.json";
-    private static final int CONNECT_TIMEOUT_MS = 12_000;
-    private static final int READ_TIMEOUT_MS = 25_000;
+    private static final int CONNECT_TIMEOUT_MS = 8_000;
+    private static final int READ_TIMEOUT_MS = 15_000;
+    private static final int DOWNLOAD_CONCURRENCY = 3;
 
     static final class SyncResult {
         final boolean updated;
@@ -44,6 +52,7 @@ final class WebBundleManager {
 
     private final Context context;
     private final Object lock = new Object();
+    private final Object syncLock = new Object();
     private final File rootDir;
     private final int installedAppCode;
 
@@ -166,6 +175,12 @@ final class WebBundleManager {
     }
 
     SyncResult syncFromApkManifestUri(URI apkManifestUri) throws Exception {
+        synchronized (syncLock) {
+            return syncFromApkManifestUriLocked(apkManifestUri);
+        }
+    }
+
+    private SyncResult syncFromApkManifestUriLocked(URI apkManifestUri) throws Exception {
         URI bundleUri = WebBundlePolicy.deriveBundleManifestUri(apkManifestUri);
         String trustedHost = bundleUri.getHost();
         byte[] manifestBytes = downloadBytes(bundleUri, WebBundlePolicy.MAX_MANIFEST_BYTES);
@@ -223,17 +238,42 @@ final class WebBundleManager {
         boolean committed = false;
         try {
             if (!stageDir.mkdirs()) throw new IOException("Cannot create staging directory");
+            Map<String, byte[]> contentMap = new HashMap<>();
+            List<String> toDownload = new ArrayList<>();
             for (String relPath : WebBundlePolicy.ALLOWED_PATHS) {
-                String expectedSha = hashes.get(relPath);
-                long expectedBytes = sizes.get(relPath);
-                byte[] content = tryLocalVerifiedContent(relPath, expectedSha, expectedBytes);
-                if (content == null) {
-                    content = downloadBytes(URI.create(urls.get(relPath)), (int) WebBundlePolicy.MAX_FILE_BYTES);
-                    if (content.length != expectedBytes
-                            || !expectedSha.equals(WebBundlePolicy.sha256Hex(content))) {
-                        throw new IOException("Asset SHA-256 verification failed: " + relPath);
+                byte[] local = tryLocalVerifiedContent(relPath, hashes.get(relPath), sizes.get(relPath));
+                if (local != null) contentMap.put(relPath, local);
+                else toDownload.add(relPath);
+            }
+            if (toDownload.size() == 1) {
+                String relPath = toDownload.get(0);
+                contentMap.put(relPath, downloadVerifiedAsset(relPath, urls.get(relPath), hashes.get(relPath), sizes.get(relPath)));
+            } else if (toDownload.size() > 1) {
+                ExecutorService pool = Executors.newFixedThreadPool(Math.min(DOWNLOAD_CONCURRENCY, toDownload.size()));
+                try {
+                    Map<String, Future<byte[]>> futures = new HashMap<>();
+                    for (String relPath : toDownload) {
+                        final String targetUrl = urls.get(relPath);
+                        final String targetSha = hashes.get(relPath);
+                        final long targetBytes = sizes.get(relPath);
+                        futures.put(relPath, pool.submit(() -> downloadVerifiedAsset(relPath, targetUrl, targetSha, targetBytes)));
                     }
+                    for (Map.Entry<String, Future<byte[]>> entry : futures.entrySet()) {
+                        try {
+                            contentMap.put(entry.getKey(), entry.getValue().get());
+                        } catch (ExecutionException ee) {
+                            Throwable cause = ee.getCause();
+                            if (cause instanceof IOException) throw (IOException) cause;
+                            throw new IOException("Asset download failed: " + entry.getKey(), cause);
+                        }
+                    }
+                } finally {
+                    pool.shutdownNow();
                 }
+            }
+            for (String relPath : WebBundlePolicy.ALLOWED_PATHS) {
+                byte[] content = contentMap.get(relPath);
+                if (content == null) throw new IOException("Missing staged content: " + relPath);
                 File outFile = resolveChild(stageDir, relPath);
                 if (outFile == null) throw new IOException("Invalid staged path");
                 File parent = outFile.getParentFile();
@@ -343,6 +383,14 @@ final class WebBundleManager {
         }
     }
 
+    private static byte[] downloadVerifiedAsset(String relPath, String url, String expectedSha, long expectedBytes) throws IOException {
+        byte[] content = downloadBytes(URI.create(url), (int) WebBundlePolicy.MAX_FILE_BYTES);
+        if (content.length != expectedBytes || !expectedSha.equals(WebBundlePolicy.sha256Hex(content))) {
+            throw new IOException("Asset SHA-256 verification failed: " + relPath);
+        }
+        return content;
+    }
+
     private static byte[] downloadBytes(URI uri, int maxBytes) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
         conn.setInstanceFollowRedirects(false);
@@ -350,13 +398,15 @@ final class WebBundleManager {
         conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
         conn.setReadTimeout(READ_TIMEOUT_MS);
         conn.setRequestMethod("GET");
-        conn.setRequestProperty("Accept-Encoding", "identity");
+        conn.setRequestProperty("Accept-Encoding", "gzip");
         try {
             int status = conn.getResponseCode();
             if (status != 200) throw new IOException("HTTP " + status);
+            boolean gzip = "gzip".equalsIgnoreCase(conn.getContentEncoding());
             long len = conn.getContentLengthLong();
-            if (len > maxBytes) throw new IOException("Asset size exceeds limit");
-            try (InputStream in = conn.getInputStream()) {
+            if (!gzip && len > maxBytes) throw new IOException("Asset size exceeds limit");
+            try (InputStream raw = conn.getInputStream();
+                 InputStream in = gzip ? new GZIPInputStream(raw) : raw) {
                 return readAll(in, maxBytes);
             }
         } finally {

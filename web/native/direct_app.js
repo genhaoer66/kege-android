@@ -825,12 +825,12 @@ window.KegeDirectLogout = () => {
   if (typeof updater.checkNoticeInBackground === "function") {
     setTimeout(() => {
       try { updater.checkNoticeInBackground(); } catch (_) {}
-    }, 350);
+    }, 150);
   }
   if (typeof updater.checkBundleInBackground === "function") {
     setTimeout(() => {
       try { updater.checkBundleInBackground(); } catch (_) {}
-    }, 900);
+    }, 250);
   }
 })();
 controls();
