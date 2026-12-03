@@ -49,11 +49,27 @@ const gradeStatus = (message, diagnostic = "") => {
   $("grade-round-status").textContent = message;
   status("", diagnostic);
 };
+function readCachedProfile() {
+  try { return JSON.parse(storage.loadProfile?.() || "null"); }
+  catch (_) { return null; }
+}
+function hasCachedProfileFor(studentId) {
+  if (!studentId) return false;
+  const cached = readCachedProfile();
+  return Boolean(
+    cached &&
+    cached.studentId === studentId &&
+    (cached.college || cached.major || cached.className)
+  );
+}
+function syncScreenSecurity() {
+  const secure = !$("login").hidden || $("app").hidden;
+  try { globalThis.KegeDirectUpdate?.setScreenSecure?.(secure); } catch (_) {}
+}
 function renderProfileCard() {
   const card = $("profile-card");
   if (!card) return;
-  let profile = null;
-  try { profile = JSON.parse(storage.loadProfile?.() || "null"); } catch (_) {}
+  let profile = readCachedProfile();
   if (!profile) {
     try {
       const creds = JSON.parse(storage.loadCredentials?.() || "null");
@@ -228,6 +244,7 @@ function showLogin() {
   ["boot", "fatal", "app"].forEach((id) => { $(id).hidden = true; });
   $("boot").setAttribute("aria-busy", "false");
   $("login").hidden = false;
+  syncScreenSecurity();
   $("risk-details").hidden = true;
   $("risk-toggle").setAttribute("aria-expanded", "false");
   $("risk-toggle").textContent = "了解详情";
@@ -322,7 +339,9 @@ $("direct-form").addEventListener("submit", async (event) => {
     const value = next.snapshot;
     const saved = storage.saveSnapshot(JSON.stringify(value), value.updatedAt, value.semesterId);
     const credentialsSaved = !remember || storage.saveCredentials(username, password);
-    if (next.profile && typeof storage.saveProfile === "function") {
+    const currentStudentId = (next.profile?.studentId || username || "").trim();
+    const reuseCachedProfile = hasCachedProfileFor(currentStudentId);
+    if (!reuseCachedProfile && next.profile && typeof storage.saveProfile === "function") {
       storage.saveProfile(JSON.stringify(next.profile), next.profile.updatedAt || value.updatedAt);
     }
     renderProfileCard();
@@ -334,16 +353,17 @@ $("direct-form").addEventListener("submit", async (event) => {
       const settings = KegeApi.handle("/api/settings", {selectedSemesterId: value.semesterId}, "POST");
       moveProgress(true);
       await window.KegeAppReload(settings.status === 200 ? undefined : value.semesterId);
+      syncScreenSecurity();
       if (!$("app").hidden) $("course-entry").focus({preventScroll: true});
     }
-    // 已保存的课表直接展示；先抓最新考试、成绩与学籍，完成后再后台缓存往期成绩。
+    // 已保存的课表直接展示；先抓最新考试和成绩，仅在缺少同账号学籍缓存时补抓学籍，完成后再后台缓存往期成绩。
     if (round.cancelled) return;
     progress(3, "正在同步最新考试和成绩");
     const examOutcome = await syncExams("current");
     if (round.cancelled) return;
     const gradeOutcome = examOutcome !== "stop" ? await syncGrades("current") : "stop";
     if (round.cancelled) return;
-    if (gradeOutcome !== "stop" && typeof session.studentDetail === "function") {
+    if (!reuseCachedProfile && gradeOutcome !== "stop" && typeof session.studentDetail === "function") {
       try {
         const detailed = await session.studentDetail();
         if (round.cancelled) return;
@@ -591,6 +611,14 @@ window.KegeDirectLogout = () => {
   const noticeBody = $("notice-body");
   const noticeConfirm = $("notice-confirm");
   renderProfileCard();
+  syncScreenSecurity();
+  if (typeof MutationObserver === "function") {
+    try {
+      const screenObserver = new MutationObserver(syncScreenSecurity);
+      if ($("login")?.nodeType === 1) screenObserver.observe($("login"), {attributes: true, attributeFilter: ["hidden"]});
+      if ($("app")?.nodeType === 1) screenObserver.observe($("app"), {attributes: true, attributeFilter: ["hidden"]});
+    } catch (_) {}
+  }
   if (!updater) {
     $("direct-update").hidden = true;
     return;

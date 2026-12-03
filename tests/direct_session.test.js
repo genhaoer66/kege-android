@@ -1298,3 +1298,104 @@ test("direct session extracts homeExt name/id and parses studentDetail in retain
   assert.equal(full.className, "2401");
   assert.deepEqual(rounds, ["begin", "finish", "beginProfile", "finish"]);
 });
+
+test("direct app reuses cached profile for same studentId and scopes FLAG_SECURE to login", async () => {
+  const vm = require("node:vm");
+  const {SessionError: DirectSessionError} = require("../web/native/session.js");
+  const nodes = new Map();
+  const listeners = new Map();
+  const makeNode = (id) => ({
+    id, hidden: true, disabled: false, value: id.endsWith("-picker") ? "current" : "", checked: false,
+    textContent: "", focused: false, inert: false,
+    attrs: new Map(), labels: [{}], classList: {}, dataset: {},
+    addEventListener(type, fn) { listeners.set(`${id}:${type}`, fn); },
+    replaceChildren(...items) { this.children = items; }, append() {}, focus() { this.focused = true; },
+    click() {}, reset() { this.value = ""; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    removeAttribute(k) { this.attrs.delete(k); if (k === "src") delete this.src; },
+    hasAttribute(k) { return k === "src" ? typeof this.src === "string" : this.attrs.has(k); },
+  });
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode(id));
+    return nodes.get(id);
+  };
+  let savedProfile = JSON.stringify({
+    studentId: "190000000001", name: "示例同学", role: "学生",
+    college: "示例工学院", major: "示例工程", className: "2401"
+  });
+  let detailCalls = 0;
+  let saveProfileCalls = 0;
+  const secureStates = [];
+  const fakeSession = {
+    active: false, challenge: null, prepared: {fetchedAt: Date.now()}, authResult: null, trace: [],
+    diagnostic: () => "",
+    stop() { this.active = false; this.challenge = null; this.prepared = null; },
+    async prefetch() { return {}; },
+    async start(user) {
+      return {
+        snapshot: {updatedAt: "2026-12-03T10:00:00Z", semesterId: "2026-1"},
+        profile: {studentId: user, name: "示例同学", role: "学生", updatedAt: "2026-12-03T10:00:00Z"}
+      };
+    },
+    async studentDetail() {
+      detailCalls++;
+      return {
+        studentId: "190000000002", name: "新同学", role: "学生",
+        college: "新学院", major: "新专业", className: "2402"
+      };
+    },
+  };
+  const hooks = {
+    KegeApi: {handle: () => ({status: 200})},
+    KegeAppReload: async () => { get("login").hidden = true; get("app").hidden = false; },
+    KegeSession: {SessionError: DirectSessionError},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/native/direct_app.js"), "utf8"), {
+    document: {getElementById: get, querySelector: () => null, documentElement: {contains: () => true}},
+    window: hooks,
+    setTimeout: () => 0,
+    Option: function (label, value) { Object.assign(this, {label, value}); },
+    NativeBridge: {authBase: () => authBase, eamsBase: () => eamsBase, beginRound: () => true, endRound() {},
+      beginExamRound() {}, beginGradeRound() {}, beginProfileRound: () => true, finishRound() {}},
+    NativeStorage: Object.assign(gradeStorage(), {
+      clearCredentials: () => true, loadCredentials: () => "", listSemesters: () => "[]",
+      saveSnapshot: () => true, saveCredentials: () => true,
+      loadProfile: () => savedProfile,
+      saveProfile: (json) => { saveProfileCalls++; savedProfile = json; return true; },
+    }),
+    KegeDirectUpdate: {
+      defaultManifestUrl: () => "",
+      currentVersionName: () => "1.3.1",
+      currentBundleRevision: () => 1,
+      setScreenSecure: (flag) => secureStates.push(flag),
+    },
+    KegeDirect: {
+      DirectSession: function () { return fakeSession; },
+      createGradeApi: () => ({terms: () => [], async refreshTerms() {}, async grades() { return null; },
+        isUnpublished: () => false, reset() {}, async sync() {}, async syncWithFallback() { return {reason: null}; }}),
+      createExamApi: () => ({terms: () => [], exams: async () => null, clear: () => true, async sync() {}}),
+    },
+    KegeBridge: {createNativeRequest: () => async () => ({status: 200, body: ""})},
+    KegeExams: {createView: () => ({enter() {}, leave() {}})},
+    KegeGrades: {createView: () => ({enter() {}, leave() {}})},
+    KegeApi: hooks.KegeApi, KegeSession: hooks.KegeSession,
+  });
+
+  // Same studentId re-login: reuses local cached profile and skips studentDetail()
+  hooks.KegeDirectSync();
+  assert.equal(secureStates.at(-1), true);
+  get("username").value = "190000000001";
+  get("password").value = "secret";
+  await listeners.get("direct-form:submit")({preventDefault() {}});
+  assert.equal(detailCalls, 0);
+  assert.equal(saveProfileCalls, 0);
+  assert.equal(secureStates.at(-1), false);
+
+  // Different studentId login: fetches studentDetail() and updates cached profile
+  fakeSession.prepared = {fetchedAt: Date.now()};
+  get("username").value = "190000000002";
+  get("password").value = "secret";
+  await listeners.get("direct-form:submit")({preventDefault() {}});
+  assert.equal(detailCalls, 1);
+  assert.equal(JSON.parse(savedProfile).college, "新学院");
+});

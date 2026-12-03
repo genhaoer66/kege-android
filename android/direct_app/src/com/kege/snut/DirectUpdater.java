@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import org.json.JSONObject;
@@ -86,6 +87,14 @@ public final class DirectUpdater {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             if (bundles != null) bundles.reloadActiveState(false);
             web.loadUrl("https://kege.invalid/index.html");
+        });
+    }
+
+    @JavascriptInterface public void setScreenSecure(boolean secure) {
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            if (secure) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         });
     }
 
