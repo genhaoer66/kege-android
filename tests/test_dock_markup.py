@@ -101,9 +101,10 @@ class DockMarkupTest(unittest.TestCase):
                                   "matcha", "bauhaus", "amber", "aurora"])
                 self.assertEqual([(b["aria-checked"], b["tabindex"]) for b in markup.radios],
                                  [("true", "0")] + [("false", "-1")] * 7)
+                self.assertIn("course-menu", markup.ancestors["semester-estimate"])
                 self.assertIn("hidden", markup.by_id["semester-estimate"][1])
                 self.assertIn("hidden", markup.by_id["semester-adjustments"][1])
-                self.assertEqual(markup.by_id["semester-adjust"][1]["aria-controls"], "semester-adjustments")
+                self.assertIn("hidden", markup.by_id["stale-sync-banner"][1])
 
     def test_direct_login_disclosures_and_progress_default_to_hidden(self):
         markup = NavigationMarkup()
@@ -154,7 +155,7 @@ class DockMarkupTest(unittest.TestCase):
                     self.assertIn("hidden", panel_attrs)
                     self.assertEqual(markup.ancestors[panel][-1], "settings-page")
                     self.assertEqual((back_tag, back["type"], back["aria-label"], parents[-1]),
-                                     ("button", "button", "返回设置", panel))
+                                     ("button", "button", "返回我的", panel))
                     self.assertEqual((markup.by_id[title_id][1]["tabindex"], markup.text[title_id]), ("-1", title))
                     self.assertIn(panel, markup.ancestors[title_id])
                 for key in ("relogin", "logout-button", "app-sync-status"):

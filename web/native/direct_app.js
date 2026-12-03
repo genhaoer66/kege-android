@@ -16,7 +16,8 @@ const session = new KegeDirect.DirectSession({request: async (options) => {
 },
   authBase: native.authBase(), eamsBase: native.eamsBase(),
   beginRound: () => native.beginRound(), endRound: () => native.endRound(),
-  beginExamRound: () => native.beginExamRound(), beginGradeRound: () => native.beginGradeRound(), finishRound: () => native.finishRound()});
+  beginExamRound: () => native.beginExamRound(), beginGradeRound: () => native.beginGradeRound(),
+  beginProfileRound: () => native.beginProfileRound?.(), finishRound: () => native.finishRound()});
 const api = KegeDirect.createExamApi(session, storage);
 const gradeApi = KegeDirect.createGradeApi(session, storage);
 const node = (tag, className, text) => {
@@ -48,6 +49,39 @@ const gradeStatus = (message, diagnostic = "") => {
   $("grade-round-status").textContent = message;
   status("", diagnostic);
 };
+function renderProfileCard() {
+  const card = $("profile-card");
+  if (!card) return;
+  let profile = null;
+  try { profile = JSON.parse(storage.loadProfile?.() || "null"); } catch (_) {}
+  if (!profile) {
+    try {
+      const creds = JSON.parse(storage.loadCredentials?.() || "null");
+      if (creds?.username) profile = {studentId: creds.username, name: null, role: "学生"};
+    } catch (_) {}
+  }
+  card.hidden = false;
+  const name = (profile?.name || "").trim();
+  const studentId = (profile?.studentId || "").trim();
+  const hasDetail = Boolean(profile?.college || profile?.major || profile?.className);
+  $("profile-avatar").textContent = name ? name.slice(0, 1) : "我";
+  $("profile-name").textContent = name || (studentId ? "已登录同学" : "未同步个人信息");
+  $("profile-student-id").textContent = studentId || "未同步";
+  const roleBadge = $("profile-role");
+  roleBadge.textContent = profile?.role || "学生";
+  roleBadge.hidden = !(name || studentId);
+  const statusBadge = $("profile-status");
+  statusBadge.textContent = profile?.status || "";
+  statusBadge.hidden = !profile?.status;
+  $("profile-college").textContent = profile?.college || "—";
+  $("profile-major").textContent = profile?.major || "—";
+  $("profile-class").textContent = profile?.className || "—";
+  $("profile-grade").textContent = profile?.grade || "—";
+  $("profile-campus").textContent = profile?.campus || "—";
+  $("profile-education").textContent = profile?.education || "—";
+  $("profile-meta").hidden = !hasDetail;
+  $("profile-sync-hint").hidden = hasDetail;
+}
 // Why the school showed no grades decides what the student should do next.
 const unpublishedMessage = () => {
   if (gradeApi.unpublishedReason(gradePicker.value) === "GRADE_EVALUATION_REQUIRED") {
@@ -288,6 +322,10 @@ $("direct-form").addEventListener("submit", async (event) => {
     const value = next.snapshot;
     const saved = storage.saveSnapshot(JSON.stringify(value), value.updatedAt, value.semesterId);
     const credentialsSaved = !remember || storage.saveCredentials(username, password);
+    if (next.profile && typeof storage.saveProfile === "function") {
+      storage.saveProfile(JSON.stringify(next.profile), next.profile.updatedAt || value.updatedAt);
+    }
+    renderProfileCard();
     $("password").value = $("captcha").value = "";
     $("direct-form").reset();
     if (saved) {
@@ -298,13 +336,23 @@ $("direct-form").addEventListener("submit", async (event) => {
       await window.KegeAppReload(settings.status === 200 ? undefined : value.semesterId);
       if (!$("app").hidden) $("course-entry").focus({preventScroll: true});
     }
-    // 已保存的课表直接展示；先抓最新考试和成绩，完成后再后台缓存往期成绩。
+    // 已保存的课表直接展示；先抓最新考试、成绩与学籍，完成后再后台缓存往期成绩。
     if (round.cancelled) return;
     progress(3, "正在同步最新考试和成绩");
     const examOutcome = await syncExams("current");
     if (round.cancelled) return;
     const gradeOutcome = examOutcome !== "stop" ? await syncGrades("current") : "stop";
     if (round.cancelled) return;
+    if (gradeOutcome !== "stop" && typeof session.studentDetail === "function") {
+      try {
+        const detailed = await session.studentDetail();
+        if (round.cancelled) return;
+        if (detailed && typeof storage.saveProfile === "function") {
+          storage.saveProfile(JSON.stringify(detailed), detailed.updatedAt || new Date().toISOString());
+          renderProfileCard();
+        }
+      } catch (_) {}
+    }
     shouldPrecache = examOutcome !== "stop" && gradeOutcome !== "stop";
     status(!saved ? "已读取课表，但未能写入本机缓存。" : !credentialsSaved ? "课表已保存，但未能记住登录信息。" : "最新课表、考试和成绩已同步。");
   } catch (reason) {
@@ -515,6 +563,7 @@ window.KegeDirectLogout = () => {
   $("exam-list").replaceChildren();
   $("direct-form").reset();
   hasCache = false;
+  renderProfileCard();
   status("已清除当前同步状态。");
   controls();
   return clearedCredentials && clearedSnapshots ? {status: 200, body: {cleared: true}} :
@@ -524,6 +573,8 @@ window.KegeDirectLogout = () => {
   const updater = globalThis.KegeDirectUpdate || null;
   const local = globalThis.localStorage || null;
   const UPDATE_URL_KEY = "kege.direct.updateUrl";
+  const DISMISSED_NOTICES_KEY = "kege.direct.dismissedNotices";
+  const AUTO_RELOAD_KEY = "kege.bundleAutoReloaded";
   const versionLine = $("update-version");
   const urlBox = $("update-url-box");
   const urlInput = $("update-manifest-url");
@@ -532,10 +583,81 @@ window.KegeDirectLogout = () => {
   const applyBundleBtn = $("apply-bundle");
   const updateStatus = $("update-status");
   const updateNotes = $("update-notes");
+  const bundleToast = $("bundle-toast");
+  const bundleToastText = $("bundle-toast-text");
+  const bundleToastApply = $("bundle-toast-apply");
+  const noticeDialog = $("notice-dialog");
+  const noticeTitle = $("notice-title");
+  const noticeBody = $("notice-body");
+  const noticeConfirm = $("notice-confirm");
+  renderProfileCard();
   if (!updater) {
     $("direct-update").hidden = true;
     return;
   }
+  const readDismissedNotices = () => {
+    try {
+      const list = JSON.parse(local?.getItem(DISMISSED_NOTICES_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch (_) { return []; }
+  };
+  const markNoticeDismissed = (id) => {
+    if (!id) return;
+    try {
+      const list = readDismissedNotices().filter((item) => item !== id);
+      list.push(id);
+      if (list.length > 30) list.splice(0, list.length - 30);
+      local?.setItem(DISMISSED_NOTICES_KEY, JSON.stringify(list));
+    } catch (_) {}
+  };
+  let activeNoticeId = null;
+  let noticeTrigger = null;
+  const closeNoticeDialog = () => {
+    if (!noticeDialog || noticeDialog.hidden) return;
+    markNoticeDismissed(activeNoticeId);
+    activeNoticeId = null;
+    noticeDialog.hidden = true;
+    $("app").inert = false;
+    if (noticeTrigger && document.documentElement.contains(noticeTrigger) && !noticeTrigger.closest("[hidden]")) {
+      noticeTrigger.focus();
+    }
+    noticeTrigger = null;
+  };
+  if (noticeConfirm) noticeConfirm.onclick = closeNoticeDialog;
+  if (noticeDialog) {
+    noticeDialog.addEventListener("click", (event) => {
+      if (event.target?.hasAttribute?.("data-close-notice")) closeNoticeDialog();
+    });
+  }
+  const showNoticePopup = (payload) => {
+    if (!noticeDialog || !payload?.id || !payload?.body) return;
+    if (readDismissedNotices().includes(payload.id)) return;
+    if (!$("boot").hidden) {
+      setTimeout(() => showNoticePopup(payload), 250);
+      return;
+    }
+    if (!$("logout-dialog").hidden || !$("session-expired-dialog").hidden) return;
+    activeNoticeId = payload.id;
+    noticeTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    noticeTitle.textContent = payload.title || "公告通知";
+    const lines = String(payload.body).split(/\r?\n/).filter((line) => line.trim().length > 0);
+    noticeBody.replaceChildren(...lines.map((line) => node("p", null, line)));
+    noticeConfirm.textContent = payload.confirmText || "知道了";
+    noticeDialog.hidden = false;
+    $("app").inert = true;
+    noticeConfirm.focus();
+  };
+  const canSilentAutoReload = () => {
+    try {
+      if (typeof updater.reloadForBundle !== "function") return false;
+      if (busy || globalThis.sessionStorage?.getItem(AUTO_RELOAD_KEY)) return false;
+      if (document.querySelector("dialog[open]")) return false;
+      if ($("sheet")?.hidden === false || $("logout-dialog")?.hidden === false ||
+          $("session-expired-dialog")?.hidden === false || noticeDialog?.hidden === false) return false;
+      if (!$("login").hidden && ($("username").value || $("password").value || $("captcha").value)) return false;
+      return true;
+    } catch (_) { return false; }
+  };
   const pinnedUrl = (updater.defaultManifestUrl() || "").trim();
   const vName = updater.currentVersionName();
   const rev = typeof updater.currentBundleRevision === "function" ? updater.currentBundleRevision() : 1;
@@ -554,6 +676,10 @@ window.KegeDirectLogout = () => {
   };
   globalThis.__kegeUpdateEvent = (payload) => {
     const kind = payload?.status;
+    if (kind === "notice") {
+      showNoticePopup(payload);
+      return;
+    }
     setBusy(kind === "installing");
     let message = payload?.message || "";
     if (kind === "available" && payload?.version) {
@@ -576,6 +702,16 @@ window.KegeDirectLogout = () => {
       const notes = (payload.notes || "").trim();
       updateNotes.hidden = !notes;
       updateNotes.textContent = notes ? `资源更新说明：${notes}` : "";
+      if (bundleToast && bundleToastText) {
+        bundleToastText.textContent = `已自动下载新版本界面（r${payload.rev || "?"}）`;
+        bundleToast.hidden = false;
+      }
+      if (canSilentAutoReload()) {
+        try { globalThis.sessionStorage?.setItem(AUTO_RELOAD_KEY, String(payload.rev || 1)); } catch (_) {}
+        setTimeout(() => {
+          if (canSilentAutoReload()) updater.reloadForBundle();
+        }, 250);
+      }
     } else if (kind === "up_to_date" || kind === "done") {
       installBtn.hidden = true;
       applyBundleBtn.hidden = true;
@@ -604,10 +740,20 @@ window.KegeDirectLogout = () => {
       updater.reloadForBundle();
     }
   };
+  if (bundleToastApply) {
+    bundleToastApply.onclick = () => {
+      if (typeof updater.reloadForBundle === "function") updater.reloadForBundle();
+    };
+  }
+  if (typeof updater.checkNoticeInBackground === "function") {
+    setTimeout(() => {
+      try { updater.checkNoticeInBackground(); } catch (_) {}
+    }, 350);
+  }
   if (typeof updater.checkBundleInBackground === "function") {
     setTimeout(() => {
       try { updater.checkBundleInBackground(); } catch (_) {}
-    }, 1500);
+    }, 900);
   }
 })();
 controls();

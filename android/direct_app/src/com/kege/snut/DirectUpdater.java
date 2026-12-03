@@ -30,6 +30,7 @@ public final class DirectUpdater {
     static final int INSTALL_REQUEST_CODE = 101;
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 30_000;
+    private static final int NOTICE_TIMEOUT_MS = 5_000;
 
     private final Activity activity;
     private final WebView web;
@@ -42,6 +43,7 @@ public final class DirectUpdater {
     private ApkProvider.ReadHandoff activeHandoff;
     private boolean busy;
     private boolean backgroundChecked;
+    private boolean noticeChecked;
 
     DirectUpdater(Activity activity, WebView web, WebBundleManager bundles) {
         this.activity = activity;
@@ -85,6 +87,32 @@ public final class DirectUpdater {
             if (bundles != null) bundles.reloadActiveState(false);
             web.loadUrl("https://kege.invalid/index.html");
         });
+    }
+
+    @JavascriptInterface public void checkNoticeInBackground() {
+        String pinned = defaultManifestUrl().trim();
+        if (pinned.isEmpty()) return;
+        synchronized (this) {
+            if (noticeChecked) return;
+            noticeChecked = true;
+        }
+        try {
+            worker.execute(() -> {
+                try {
+                    URI manifestUri = resolveManifestUri(pinned);
+                    URI noticeUri = NoticePolicy.deriveNoticeUri(manifestUri);
+                    byte[] raw = downloadBytes(noticeUri, NoticePolicy.MAX_BYTES, NOTICE_TIMEOUT_MS);
+                    NoticePolicy.Notice notice = NoticePolicy.parse(raw);
+                    if (notice != null) {
+                        emit(json("notice")
+                            .put("id", notice.id)
+                            .put("title", notice.title)
+                            .put("body", notice.body)
+                            .put("confirmText", notice.confirmText));
+                    }
+                } catch (Exception ignored) { }
+            });
+        } catch (RuntimeException ignored) { }
     }
 
     @JavascriptInterface public void checkBundleInBackground() {
@@ -309,18 +337,26 @@ public final class DirectUpdater {
     }
 
     private static HttpURLConnection openHttps(URI uri) throws IOException {
+        return openHttps(uri, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
+    }
+
+    private static HttpURLConnection openHttps(URI uri, int connectTimeoutMs, int readTimeoutMs) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
         conn.setInstanceFollowRedirects(false);
         conn.setUseCaches(false);
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
+        conn.setConnectTimeout(connectTimeoutMs);
+        conn.setReadTimeout(readTimeoutMs);
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Accept-Encoding", "identity");
         return conn;
     }
 
     private static byte[] downloadBytes(URI uri, int maxBytes) throws IOException {
-        HttpURLConnection conn = openHttps(uri);
+        return downloadBytes(uri, maxBytes, READ_TIMEOUT_MS);
+    }
+
+    private static byte[] downloadBytes(URI uri, int maxBytes, int timeoutMs) throws IOException {
+        HttpURLConnection conn = openHttps(uri, Math.min(CONNECT_TIMEOUT_MS, timeoutMs), timeoutMs);
         try {
             int status = conn.getResponseCode();
             if (status != 200) throw new IOException(httpError(status));

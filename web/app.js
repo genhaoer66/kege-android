@@ -714,15 +714,31 @@
       });
     });
   }
-  function setEstimateExpanded(expanded) {
-    $("semester-adjust").setAttribute("aria-expanded", String(expanded));
-    $("semester-adjustments").hidden = !expanded;
-    if (!expanded) $("semester-adjust-error").hidden = true;
+  function staleSyncDays(updatedAt) {
+    if (!directCalendar || !updatedAt) return 0;
+    var parsed = Date.parse(updatedAt);
+    if (!Number.isFinite(parsed)) return 0;
+    var updatedDay = directCalendar.todayInBeijing(new Date(parsed));
+    var todayDay = directCalendar.todayInBeijing(new Date());
+    var diff = Date.parse(todayDay + "T00:00:00Z") - Date.parse(updatedDay + "T00:00:00Z");
+    return Number.isFinite(diff) && diff > 0 ? Math.floor(diff / 86400000) : 0;
+  }
+  function renderStaleSyncBanner() {
+    var banner = $("stale-sync-banner");
+    if (!banner) return;
+    var days = direct && state.section === "course" && state.data && !state.data.demo ? staleSyncDays(state.data.updated_at) : 0;
+    var show = days >= 3;
+    banner.hidden = !show;
+    if (!show) return;
+    var message = "已 " + days + " 天没有更新数据，建议前往我的页面重新登录获取数据";
+    var text = $("stale-sync-text");
+    if (text && text.textContent !== message) text.textContent = message;
   }
   function renderSemesterEstimate() {
     var show = state.section === "course" && state.data && state.data.semester_start_source === "estimate";
     $("semester-estimate").hidden = !show;
-    if (!show) { setEstimateExpanded(false); return; }
+    $("semester-adjustments").hidden = !show;
+    if (!show) { $("semester-adjust-error").hidden = true; return; }
     var message = "起始日按 " + (state.data.semester_start_anchor === "03-01" ? "3" : "9") + " 月 1 日估算";
     var text = $("semester-estimate-text");
     if (text.textContent !== message) text.textContent = message;
@@ -731,7 +747,7 @@
     if (!direct || state.estimateSaving || !state.data || state.data.semester_start_source !== "estimate") return;
     var data = state.data, key = currentSemesterKey();
     var start = directCalendar.shiftIsoDate(data.semester_start, days);
-    var buttons = [$("semester-minus"), $("semester-plus"), $("semester-adjust-settings")];
+    var buttons = [$("semester-minus"), $("semester-plus")];
     state.estimateSaving = true;
     buttons.forEach(function (button) { button.disabled = true; });
     $("semester-adjust-error").hidden = true;
@@ -903,7 +919,7 @@
       $("pane-" + view).hidden = !desktop && !selected;
       $("pane-" + view).setAttribute("role", desktop ? "region" : "tabpanel");
     });
-    renderGridHint(); renderSemesterEstimate();
+    renderGridHint(); renderSemesterEstimate(); renderStaleSyncBanner();
   }
   function render() {
     state.renderedDay = dayNumber(todayDate());
@@ -963,6 +979,8 @@
       if ($("timetable-settings").open) { $("timetable-settings").close(); return true; }
       if (customDialog && customDialog.open) { customDialog.close(); return true; }
       if (direct && !$("login").hidden && !$("login-back").hidden && !$("login-back").disabled) { $("login-back").click(); return true; }
+      var notice = $("notice-dialog");
+      if (notice && !notice.hidden) { $("notice-confirm").click(); return true; }
       if (!$("logout-dialog").hidden) {
         $("logout-dialog").hidden = true; $("app").inert = false;
         if (state.logoutTrigger) state.logoutTrigger.focus();
@@ -1146,10 +1164,13 @@
       });
     }
     $("menu-settings").onclick = function () { showTimetableSettings(more); };
-    $("semester-adjust").onclick = function () { setEstimateExpanded($("semester-adjustments").hidden); };
+    if ($("stale-sync-goto")) $("stale-sync-goto").onclick = function () {
+      showSection("settings", true);
+      var row = $("settings-row-account");
+      if (row) openSettingsSubpage(row);
+    };
     $("semester-minus").onclick = function () { shiftSemesterStart(-7); };
     $("semester-plus").onclick = function () { shiftSemesterStart(7); };
-    $("semester-adjust-settings").onclick = function () { showTimetableSettings(this); };
     $("menu-sync").onclick = function () { if (window.KegeDirectSync) window.KegeDirectSync(); };
     $("menu-week").onclick = function () { resetWeek(); changeView("week", false); };
     settingsDialog.addEventListener("close", function () {

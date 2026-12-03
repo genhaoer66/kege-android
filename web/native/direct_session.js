@@ -5,6 +5,7 @@ const cryptoApi = typeof require === "function" ? require("./crypto.js") : globa
 const parseTimetable = typeof require === "function" ? require("./parse_timetable.js") : globalThis.parseTimetable;
 const parseExamTable = typeof require === "function" ? require("./parse_exams.js").parseExamTable : globalThis.parseExamTable;
 const {parseGradeTable, GradeParseError, validGradeRow} = typeof require === "function" ? require("./parse_grades.js") : globalThis.KegeGradeParser;
+const {parseStudentDetail, parseHomeProfile} = typeof require === "function" ? require("./parse_profile.js") : globalThis.KegeProfile;
 const {normalizeExamSnapshot} = typeof require === "function" ? require("./api.js") : globalThis.KegeApiFactory;
 const examEntry = "/stdExamTable.action";
 const examBatch = "/stdExamTable!examTable.action";
@@ -561,13 +562,15 @@ function classifyAuth(raw, hadCaptcha) {
 }
 
 class DirectSession {
-  constructor({request, authBase, eamsBase, beginRound, endRound, finishRound = endRound, beginExamRound, beginGradeRound, crypto, month, now = Date.now}) {
+  constructor({request, authBase, eamsBase, beginRound, endRound, finishRound = endRound, beginExamRound, beginGradeRound, beginProfileRound, crypto, month, now = Date.now}) {
     this.request = request;
     this.beginRound = beginRound;
     this.endRound = endRound;
     this.finishRound = finishRound;
     this.beginExamRound = beginExamRound;
     this.beginGradeRound = beginGradeRound;
+    this.beginProfileRound = beginProfileRound;
+    this.homeProfile = null;
     this.auth = new URL(authBase);
     this.eams = new URL(eamsBase);
     this.loginUrl = authBase + "/login?" + form({service: eamsBase + "/ssoLogin.action"});
@@ -801,10 +804,17 @@ class DirectSession {
         !/教务|eams|homeExt|courseTableForStd/i.test(hop.raw) || this.blockedPage(hop.raw)) {
       error("SSO_HOME", "未识别教务首页，已停止同步");
     }
+    const parsedHome = parseHomeProfile(hop.raw);
+    this.homeProfile = {
+      name: parsedHome?.name || null,
+      studentId: parsedHome?.studentId || username || null,
+      role: "学生",
+      updatedAt: new Date().toISOString()
+    };
     this.credentials = null;
     const snapshot = await this.timetable();
     this.stop(true);
-    return {snapshot};
+    return {snapshot, profile: this.homeProfile};
   }
 
   blockedPage(raw) {
@@ -1039,6 +1049,29 @@ class DirectSession {
     const data = parseTimetable(raw);
     if (!data.courses.length || data.courses.some((course) => course.day < 0 || course.day > 6)) error("COURSE_DATA", "无法确认空课表，保留本机缓存");
     return {...data, demo: false, semesterId: term.id, semesterLabel: term.label, updatedAt: new Date().toISOString(), stale: false};
+  }
+
+  async studentDetail() {
+    if (this.active) error("BUSY", "请先完成或取消本轮同步");
+    this.trace = [];
+    this.authResult = null;
+    if (!this.beginProfileRound?.()) return this.homeProfile || null;
+    this.active = true;
+    this.count = 0;
+    let retain = true;
+    try {
+      const html = await this.readRetainedPage("学籍信息", "/stdDetail.action", examExpired,
+        () => error("PROFILE_PAGE", "未识别学籍页面"), "entry");
+      const detail = parseStudentDetail(html);
+      const merged = {...(this.homeProfile || {}), ...detail, role: "学生", updatedAt: new Date().toISOString()};
+      this.homeProfile = merged;
+      return merged;
+    } catch (reason) {
+      retain = reason?.code !== "AUTH_REQUIRED";
+      return this.homeProfile || null;
+    } finally {
+      this.stop(retain);
+    }
   }
 }
 if (typeof module !== "undefined") module.exports = {DirectSession, createExamApi, parseExamBatches, createGradeApi, parseGradeSemester, parseGradeTerms, parseProjectValue};

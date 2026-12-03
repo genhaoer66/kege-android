@@ -1276,3 +1276,25 @@ test("direct login prioritizes current exams/grades, precaches uncached past gra
   assert.equal(get("app").inert, false);
   assert.deepEqual(clicked, ["settings-entry", "settings-row-account"]);
 });
+
+test("direct session extracts homeExt name/id and parses studentDetail in retained round", async () => {
+  const detailHtml = fs.readFileSync(path.join(__dirname, "../contract/fixtures/std_detail_synthetic.html"), "utf8");
+  const steps = flow();
+  steps[5] = '<html><title>教务首页</title><div class="personal-list"><a class="personal-name"> 示例同学(190000000001) </a></div></html>';
+  steps.push(detailHtml);
+  let profileStarted = 0;
+  const {session, rounds} = create(steps, {
+    beginProfileRound() { profileStarted++; rounds.push("beginProfile"); return true; },
+    finishRound() { rounds.push("finish"); },
+  });
+  await start(session);
+  const {profile} = await session.submitCaptcha("FICT");
+  assert.equal(profile.name, "示例同学");
+  assert.equal(profile.studentId, "190000000001");
+  const full = await session.studentDetail();
+  assert.equal(profileStarted, 1);
+  assert.equal(full.college, "示例工学院");
+  assert.equal(full.major, "示例工程");
+  assert.equal(full.className, "2401");
+  assert.deepEqual(rounds, ["begin", "finish", "beginProfile", "finish"]);
+});

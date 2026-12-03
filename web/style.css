@@ -497,7 +497,11 @@ body.sheet-open {overflow:hidden}
 .estimate-line,.estimate-actions {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;column-gap:8px}
 .estimate-line button {text-decoration:underline;text-underline-offset:3px}
 .estimate button {padding-inline:8px}
-.estimate-actions {row-gap:6px}
-.estimate-actions button {background:var(--surface);border:1px solid var(--border)}
-#semester-adjust-error {margin-top:6px;text-align:center;color:var(--danger)}
-@media print {#semester-estimate {display:none!important}}
+.stale-banner .estimate-line {justify-content:space-between;padding:8px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
+.stale-banner button {flex:none;font-weight:600;color:var(--accent)}
+.menu-estimate {margin:4px 6px;padding-top:6px;border-top:1px solid var(--border)}
+.menu-estimate-text {padding:4px 6px 2px;font-size:var(--fs-xs);color:var(--text-2);line-height:1.4}
+.menu-estimate-actions {display:flex;gap:4px}
+.menu-estimate-actions button {flex:1;min-height:38px;padding:0 6px;text-align:center;font-size:var(--fs-xs);border:1px solid var(--border);border-radius:var(--r-sm)}
+.menu-estimate-error {padding:4px 6px 0;font-size:var(--fs-xs);color:var(--danger)}
+@media print {.estimate,#stale-sync-banner {display:none!important}}

@@ -17,6 +17,7 @@ public final class WebBundlePolicyTest {
 
         check(WebBundlePolicy.isAllowedAssetPath("style.css"), "style.css should be allowed");
         check(WebBundlePolicy.isAllowedAssetPath("native/direct_app.js"), "native js should be allowed");
+        check(WebBundlePolicy.isAllowedAssetPath("native/parse_profile.js"), "parse_profile js should be allowed");
         check(!WebBundlePolicy.isAllowedAssetPath("../evil.js"), "traversal rejected");
         check(!WebBundlePolicy.isAllowedAssetPath("/style.css"), "leading slash rejected");
         check(!WebBundlePolicy.isAllowedAssetPath("native/unknown.js"), "unknown path rejected");

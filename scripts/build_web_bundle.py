@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIRECT_NATIVE = (
     "crypto.js", "parse_timetable.js", "session.js", "bridge.js",
     "direct_session.js", "direct_app.js", "direct_api.js",
-    "parse_html_table.js", "parse_exams.js", "parse_grades.js", "api.js",
+    "parse_html_table.js", "parse_exams.js", "parse_grades.js", "parse_profile.js", "api.js",
 )
 
 

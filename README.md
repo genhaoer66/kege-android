@@ -3,7 +3,7 @@
 **专为陕西理工大学打造的轻量化个人课表、考场与成绩 Android 客户端。**  
 学号密码直连教务、只读不改写、纯净无广告，所有数据仅保存在手机本地。
 
-🔗 **应用官网与下载**：[`https://kege.060131.xyz/`](https://kege.060131.xyz/) · 📦 **最新版发布**：[`v1.2 Releases`](https://github.com/genhaoer66/kege-android/releases/tag/v1.2)
+🔗 **应用官网与下载**：[`https://kege.060131.xyz/`](https://kege.060131.xyz/) · 📦 **最新版发布**：[`v1.3 Releases`](https://github.com/genhaoer66/kege-android/releases/tag/v1.3)
 
 ---
 
@@ -19,8 +19,8 @@
 
 ## 📲 安装与升级
 
-- **首次安装**：前往 [**应用官网**](https://kege.060131.xyz/) 或 [**GitHub Releases**](https://github.com/genhaoer66/kege-android/releases/tag/v1.2) 下载 `kege-v1.2.apk`（支持 Android 10 / API 29 及以上）。
-- **版本升级**：已安装 `v1.1+` 的用户，直接在 App 内进入 **「设置 → 关于与隐私 → 检查更新」** 即可一键校验并原位升级，本地课表、成绩与配置均完整保留。
+- **首次安装**：前往 [**应用官网**](https://kege.060131.xyz/) 或 [**GitHub Releases**](https://github.com/genhaoer66/kege-android/releases/tag/v1.3) 下载 `kege-v1.3.apk`（支持 Android 10 / API 29 及以上）。
+- **版本升级**：已安装 `v1.1+` 的用户，直接在 App 内进入 **「我的 → 关于与隐私 → 检查更新」**（旧版在「设置 → 关于与隐私」）即可一键校验并原位升级，本地课表、成绩与配置均完整保留。
 
 > 登录时应用会在后台静默预取验证码，不发送账号密码；由于学校限流，每台主机保持安全请求间隔，遇到限流提示会自动停止保护账号。
 
@@ -29,7 +29,7 @@
 ## 🔒 安全与隐私边界
 
 1. **零第三方服务器中转**：账号与课程/成绩仅在手机直连学校系统读取并存放在应用私有目录，无广告、无分析埋点、无公共 CDN；界面启用防截屏保护（`FLAG_SECURE`）。
-2. **仅限本机存储与可信清理**：仅勾选「记住登录信息」时使用 Android Keystore 加密凭据；在「设置 → 账号与同步」点 **退出登录并清除** 会删空全部缓存与凭据。
+2. **仅限本机存储与可信清理**：仅勾选「记住登录信息」时使用 Android Keystore 加密凭据；在「我的 → 账号与同步」点 **退出登录并清除** 会删空全部缓存与凭据。
 3. **已知网络限制与签名说明**：
    - 学校认证中心使用 HTTPS，但教务读取段 `jwgl.snut.edu.cn` 因学校服务现状仅提供明文 HTTP，建议仅在校园网或个人移动流量下同步，避免使用陌生公共 Wi-Fi；
    - 当前发行包采用本机固定调试签名以保障无缝覆盖升级。更多细节见 [PRIVACY.md](PRIVACY.md) 与 [SECURITY.md](SECURITY.md)。
@@ -46,7 +46,7 @@ $env:KEGE_UPDATE_URL = 'https://060131.xyz/static/updates/version.json'
 python scripts/build_network_apk.py --variant direct
 
 # 2. 生成在线 WebBundle 资源包（rev 随更新递增）
-python scripts/build_web_bundle.py --out dist/web_bundle --rev 2 --min-app-code 4 --base-url https://060131.xyz/static/updates
+python scripts/build_web_bundle.py --out dist/web_bundle --rev 2 --min-app-code 5 --base-url https://060131.xyz/static/updates
 
 # 3. 离线全套单元测试 & 当前树隐私扫描
 python scripts/check_offline.py

@@ -18,7 +18,7 @@ MOCK_APP = ROOT / "android/network_app"
 T04_APP = ROOT / "android/t04_app"
 DIRECT_APP = ROOT / "android/direct_app"
 DIRECT_NATIVE = ["crypto.js", "parse_timetable.js", "session.js", "bridge.js", "direct_session.js", "direct_app.js", "direct_api.js",
-                 "parse_html_table.js", "parse_exams.js", "parse_grades.js", "api.js"]
+                 "parse_html_table.js", "parse_exams.js", "parse_grades.js", "parse_profile.js", "api.js"]
 VPS_APP = ROOT / "android/vps_app"
 USB_APP = ROOT / "android/usb_fixture"
 NETWORK_SOURCES = sorted((ROOT / "android/network/src").rglob("*.java")) + sorted(

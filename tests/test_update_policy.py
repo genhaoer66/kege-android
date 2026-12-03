@@ -92,6 +92,16 @@ class UpdatePolicyTests(unittest.TestCase):
             import json, sys
             sys.path.insert(0, str(ROOT / "scripts"))
             from build_web_bundle import build_bundle
-            manifest_path, _ = build_bundle(pathlib.Path(build) / "web_out", 2, 4, "https://060131.xyz/static/updates", "test notes")
+            manifest_path, _ = build_bundle(pathlib.Path(build) / "web_out", 2, 5, "https://060131.xyz/static/updates", "test notes")
             data = json.loads(manifest_path.read_text(encoding="utf-8"))
-            self.assertEqual((data["rev"], data["minAppCode"], len(data["files"])), (2, 4, 20))
+            self.assertEqual((data["rev"], data["minAppCode"], len(data["files"])), (2, 5, 21))
+
+    def test_notice_policy_validates_and_fails_closed(self):
+        java, javac = tool("java"), tool("javac")
+        if not java or not javac:
+            self.skipTest("JDK is not available; set JAVA_HOME to run notice policy tests")
+        with tempfile.TemporaryDirectory() as build:
+            subprocess.run([javac, "--release", "8", "-encoding", "UTF-8", "-d", build,
+                            str(ROOT / "android/direct_app/src/com/kege/snut/NoticePolicy.java"),
+                            str(ROOT / "tests/java/com/kege/snut/NoticePolicyTest.java")], check=True)
+            subprocess.run([java, "-cp", build, "com.kege.snut.NoticePolicyTest"], check=True)

@@ -19,6 +19,8 @@ final class DirectPolicy {
     static final String GRADE_ENTRY = "/eams/teach/grade/course/person.action";
     static final String GRADE_RESULT = "/eams/teach/grade/course/person!search.action";
 
+    static final String STD_DETAIL = "/eams/stdDetail.action";
+
     static final String DATA_QUERY = "/eams/dataQuery.action";
 
     static boolean permitsRound(String method, String route, String body, boolean examRound, boolean gradeRound) {
@@ -112,7 +114,7 @@ final class DirectPolicy {
         if ("GET".equals(method)) {
             require(Rule.method_or_route, body.isEmpty() && (auth ? path.equals("/authserver/login") || path.equals("/authserver/getCaptcha.htl") :
                 path.equals("/eams/ssoLogin.action") || path.equals("/eams/homeExt.action") || path.equals("/eams/courseTableForStd.action") ||
-                path.equals(EXAM_ENTRY) || path.equals(EXAM_BATCH) || path.equals(GRADE_ENTRY) || path.equals(GRADE_RESULT)));
+                path.equals(STD_DETAIL) || path.equals(EXAM_ENTRY) || path.equals(EXAM_BATCH) || path.equals(GRADE_ENTRY) || path.equals(GRADE_RESULT)));
             return path;
         }
         require(Rule.method_or_route, "POST".equals(method));

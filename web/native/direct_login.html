@@ -21,6 +21,7 @@
 <script defer src="/native/crypto.js"></script>
 <script defer src="/native/parse_timetable.js"></script>
 <script defer src="/native/parse_grades.js"></script>
+<script defer src="/native/parse_profile.js"></script>
 <script defer src="/data/grades.js"></script>
 <script defer src="/native/session.js"></script>
 <script defer src="/native/bridge.js"></script>
@@ -82,6 +83,14 @@
 <button id="menu-add-course" type="button" role="menuitem" tabindex="-1">添加课程</button>
 <button id="menu-export" type="button" role="menuitem" tabindex="-1">导出课表为日程</button>
 <button id="menu-settings" type="button" role="menuitem" tabindex="-1">课表设置</button>
+<div id="semester-estimate" class="menu-estimate" hidden>
+<p id="semester-estimate-text" class="menu-estimate-text" role="status"></p>
+<div id="semester-adjustments" class="menu-estimate-actions" hidden>
+<button id="semester-minus" type="button" role="menuitem" tabindex="-1" aria-label="−1 周：起始日提前一周">起始日 −1 周</button>
+<button id="semester-plus" type="button" role="menuitem" tabindex="-1" aria-label="+1 周：起始日推后一周">起始日 +1 周</button>
+</div>
+<p id="semester-adjust-error" class="menu-estimate-error" role="alert" hidden>未能保存起始日，请重试。</p>
+</div>
 <button id="menu-sync" type="button" role="menuitem" tabindex="-1" hidden>同步课表</button>
 <button id="menu-week" type="button" role="menuitem" tabindex="-1">回到本周</button>
 </div>
@@ -95,10 +104,9 @@
 </div>
 </div></div></div></header>
 <div id="app-progress-slot" class="container" hidden></div>
-<section id="semester-estimate" class="estimate" aria-label="学期起始日提示" hidden>
-<div class="estimate-line"><span id="semester-estimate-text" role="status"></span><button id="semester-adjust" type="button" aria-expanded="false" aria-controls="semester-adjustments">调整</button></div>
-<div id="semester-adjustments" class="estimate-actions" hidden><button id="semester-minus" type="button" aria-label="−1 周：起始日提前一周">−1 周</button><button id="semester-plus" type="button" aria-label="+1 周：起始日推后一周">+1 周</button><button id="semester-adjust-settings" type="button">在课表设置中修改</button></div>
-<p id="semester-adjust-error" role="alert" hidden>未能保存起始日，请重试。</p>
+<div id="bundle-toast" class="bundle-toast" role="status" hidden><span id="bundle-toast-text"></span><button id="bundle-toast-apply" type="button">立即刷新</button></div>
+<section id="stale-sync-banner" class="estimate stale-banner" aria-label="数据更新提醒" hidden>
+<div class="estimate-line"><span id="stale-sync-text" role="status"></span><button id="stale-sync-goto" type="button">去重新登录</button></div>
 </section>
 <main id="course-layout" class="container layout">
 <section id="pane-today" role="tabpanel" aria-labelledby="tab-today" tabindex="0"><p id="today-date" class="date-line"></p><h2 id="today-title"></h2><div id="today-list"></div><div class="custom-course-bar"><button id="add-course-btn" type="button" class="secondary add-course-btn">＋ 添加课程</button></div><p id="poem" class="poem"></p></section>
@@ -150,7 +158,25 @@
 </main>
 <main id="settings-page" class="container settings-panel" aria-labelledby="settings-title" hidden>
 <div id="settings-overview" class="settings-overview">
-<h2 id="settings-title" tabindex="-1">设置</h2>
+<h2 id="settings-title" tabindex="-1">我的</h2>
+<section id="profile-card" class="profile-card" aria-label="个人信息" hidden>
+<div class="profile-head">
+<div id="profile-avatar" class="profile-avatar" aria-hidden="true">我</div>
+<div class="profile-identity">
+<div class="profile-name-row"><strong id="profile-name">未同步姓名</strong><span id="profile-role" class="profile-badge" hidden>学生</span><span id="profile-status" class="profile-badge" hidden></span></div>
+<p id="profile-subtitle" class="profile-subtitle">学号：<span id="profile-student-id">未同步</span></p>
+</div>
+</div>
+<dl id="profile-meta" class="profile-meta" hidden>
+<div><dt>院系</dt><dd id="profile-college">—</dd></div>
+<div><dt>专业</dt><dd id="profile-major">—</dd></div>
+<div><dt>班级</dt><dd id="profile-class">—</dd></div>
+<div><dt>年级</dt><dd id="profile-grade">—</dd></div>
+<div><dt>校区</dt><dd id="profile-campus">—</dd></div>
+<div><dt>层次</dt><dd id="profile-education">—</dd></div>
+</dl>
+<p id="profile-sync-hint" class="profile-sync-hint" hidden>重新登录教务系统后，可自动同步完整姓名与学籍信息。</p>
+</section>
 <ul class="settings-list">
 <li><button id="settings-row-account" type="button" class="settings-row" aria-controls="account-settings" data-settings-target="account-settings"><span class="settings-row-copy"><span class="settings-row-title">账号与同步</span><span class="settings-row-summary" id="account-summary">重新登录、退出登录并清除</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
 <li><button id="settings-row-appearance" type="button" class="settings-row" aria-controls="appearance-settings" data-settings-target="appearance-settings"><span class="settings-row-copy"><span class="settings-row-title">外观</span><span class="settings-row-summary" id="theme-summary">蓝图</span></span><span class="settings-row-arrow" aria-hidden="true">›</span></button></li>
@@ -160,12 +186,12 @@
 <footer><dl class="drawing-title"><div><dt>图名</dt><dd>课格</dd></div><div><dt>学期</dt><dd id="drawing-term"></dd></div><div><dt>更新于 · 北京时间</dt><dd id="drawing-date"></dd></div><div><dt>制图</dt><dd>本机</dd></div></dl></footer>
 </div>
 <section id="account-settings" class="settings-subpage" role="region" aria-labelledby="settings-account-title" hidden>
-<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<button class="settings-back" type="button" aria-label="返回我的" data-settings-back>‹ 我的</button>
 <h2 id="settings-account-title" tabindex="-1">账号与同步</h2>
 <div id="account-controls" hidden><button id="relogin" type="button" hidden>重新登录</button><button id="logout-button" type="button">退出登录并清除</button><p id="app-sync-status" role="status"></p></div>
 </section>
 <section id="appearance-settings" class="settings-subpage" role="region" aria-labelledby="settings-appearance-title" hidden>
-<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<button class="settings-back" type="button" aria-label="返回我的" data-settings-back>‹ 我的</button>
 <h2 id="settings-appearance-title" tabindex="-1">外观</h2>
 <div id="theme-options" role="radiogroup" aria-label="界面风格">
 <button type="button" role="radio" data-theme="blueprint" aria-checked="true" tabindex="0"><span class="theme-preview" data-theme="blueprint" aria-hidden="true"></span>蓝图</button>
@@ -178,7 +204,7 @@
 <button type="button" role="radio" data-theme="aurora" aria-checked="false" tabindex="-1"><span class="theme-preview" data-theme="aurora" aria-hidden="true"></span>极光</button>
 </div></section>
 <section id="about-settings" class="settings-subpage" role="region" aria-labelledby="settings-about-title" hidden>
-<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<button class="settings-back" type="button" aria-label="返回我的" data-settings-back>‹ 我的</button>
 <h2 id="settings-about-title" tabindex="-1">关于与隐私</h2>
 <p id="privacy-summary">凭据仅用于学校 HTTPS 认证；教务回调与数据读取使用明文 HTTP，请仅在可信网络同步。缓存保存在本机。导出的日程文件包含课程信息，请仅分享给可信的应用或接收方。</p>
 <section id="direct-update" class="direct-tools" aria-labelledby="direct-update-title">
@@ -190,7 +216,7 @@
 <p id="update-notes" hidden></p>
 </section></section>
 <section id="diagnostic-settings" class="settings-subpage" role="region" aria-labelledby="settings-diagnostic-title" hidden>
-<button class="settings-back" type="button" aria-label="返回设置" data-settings-back>‹ 设置</button>
+<button class="settings-back" type="button" aria-label="返回我的" data-settings-back>‹ 我的</button>
 <h2 id="settings-diagnostic-title" tabindex="-1">脱敏诊断</h2>
 <p>仅显示同步阶段与结果，不包含登录信息。</p><div id="settings-diagnostic-slot"><textarea id="sync-diagnostic" aria-label="脱敏诊断（可选中复制）" rows="5" readonly hidden></textarea></div></section>
 </main>
@@ -201,11 +227,12 @@
 <button id="course-entry" type="button" aria-controls="course-layout" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg><span>课表</span></button>
 <button id="exam-entry" type="button" aria-controls="exam-page"><svg class="icon" aria-hidden="true"><use href="#i-exam"/></svg><span>考试</span></button>
 <button id="grade-entry" type="button" aria-controls="grade-page"><svg class="icon" aria-hidden="true"><use href="#i-grade"/></svg><span>成绩</span></button>
-<button id="settings-entry" type="button" aria-controls="settings-page"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>设置</span></button>
+<button id="settings-entry" type="button" aria-controls="settings-page"><svg class="icon" aria-hidden="true"><use href="#i-person"/></svg><span>我的</span></button>
 </div></nav>
 </div>
 <div id="logout-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-logout></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="logout-title"><h2 id="logout-title">退出登录？</h2><p>将清除本机保存的登录信息、会话及全部课表、考试和成绩缓存。</p><p id="logout-error" role="alert" hidden></p><div class="logout-actions"><button id="logout-cancel" type="button">取消</button><button class="primary" id="logout-confirm" type="button">确认退出</button></div></section></div>
-<div id="session-expired-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-expired></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="expired-title"><h2 id="expired-title">登录会话已过期</h2><p>当前教务登录会话已过期，请到设置页面重新登录教务系统。</p><div class="logout-actions"><button id="expired-close" type="button">知道了</button><button class="primary" id="expired-goto-settings" type="button">去设置重新登录</button></div></section></div>
+<div id="session-expired-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-expired></div><section class="logout-panel" role="alertdialog" aria-modal="true" aria-labelledby="expired-title"><h2 id="expired-title">登录会话已过期</h2><p>当前教务登录会话已过期，请到「我的 → 账号与同步」重新登录教务系统。</p><div class="logout-actions"><button id="expired-close" type="button">知道了</button><button class="primary" id="expired-goto-settings" type="button">去我的页面重新登录</button></div></section></div>
+<div id="notice-dialog" class="logout-dialog" hidden><div class="logout-scrim" data-close-notice></div><section class="logout-panel notice-panel" role="alertdialog" aria-modal="true" aria-labelledby="notice-title"><h2 id="notice-title">公告通知</h2><div id="notice-body" class="notice-body"></div><div class="logout-actions"><button class="primary" id="notice-confirm" type="button">知道了</button></div></section></div>
 <div id="sheet" class="sheet" hidden><div class="scrim" data-close></div><div id="sheet-dialog" class="sheet-dialog" role="dialog" aria-modal="true" aria-labelledby="sheet-name" tabindex="-1">
 <div class="handle" aria-hidden="true"></div><div class="sheet-top"><p id="sheet-meta"></p><button id="sheet-close" type="button" aria-label="关闭课程详情">×</button></div>
 <h2 id="sheet-name"></h2><dl id="sheet-facts"></dl><section id="sheet-meetings"><h3>本周排课</h3><div id="meeting-list"></div></section><div id="sheet-custom-actions" class="sheet-custom-actions" hidden><button id="sheet-edit-course" type="button" class="secondary">编辑课程</button><button id="sheet-delete-course" type="button" class="secondary danger-btn">删除课程</button></div></div></div>

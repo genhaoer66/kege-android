@@ -36,6 +36,7 @@ final class WebBundlePolicy {
             "native/parse_html_table.js",
             "native/parse_exams.js",
             "native/parse_grades.js",
+            "native/parse_profile.js",
             "native/api.js",
             "native/session.js",
             "native/direct_session.js",

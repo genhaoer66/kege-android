@@ -76,6 +76,13 @@ public final class DirectNativeBridge {
         return true;
     }
 
+    @JavascriptInterface public synchronized boolean beginProfileRound() {
+        if (active || !retainedEams) return false;
+        count = 0;
+        active = true;
+        return true;
+    }
+
     @JavascriptInterface public synchronized void finishRound() {
         if (!active) return;
         authCookies.getCookieStore().removeAll();

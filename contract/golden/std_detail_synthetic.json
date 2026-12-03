@@ -1,0 +1,13 @@
+{
+  "studentId": "190000000001",
+  "name": "示例同学",
+  "gender": "男",
+  "grade": "2024",
+  "duration": "4",
+  "education": "本科",
+  "college": "示例工学院",
+  "major": "示例工程",
+  "campus": "南校区",
+  "className": "2401",
+  "status": "有效"
+}

@@ -4,11 +4,13 @@ from pathlib import Path
 import unittest
 import re
 
-from core_py.profile import parse_profile_table, ProfileParseError
+from core_py.profile import ProfileParseError, parse_home_profile, parse_profile_table, parse_student_detail
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = (ROOT / "contract/fixtures/profile_synthetic.html").read_text(encoding="utf-8")
 GOLDEN = json.loads((ROOT / "contract/golden/profile_synthetic.json").read_text(encoding="utf-8"))
+STD_DETAIL_FIXTURE = (ROOT / "contract/fixtures/std_detail_synthetic.html").read_text(encoding="utf-8")
+STD_DETAIL_GOLDEN = json.loads((ROOT / "contract/golden/std_detail_synthetic.json").read_text(encoding="utf-8"))
 
 
 class ProfileTableTest(unittest.TestCase):
@@ -49,3 +51,18 @@ class ProfileTableTest(unittest.TestCase):
             for field in GOLDEN["sections"][0]["fields"]
         ])
         self.assertNotIn(b'id="profile-preview"', local_bridge_index())
+
+    def test_student_detail_matches_golden_and_strips_contact_fields(self):
+        result = parse_student_detail(STD_DETAIL_FIXTURE)
+        self.assertEqual(result, STD_DETAIL_GOLDEN)
+        self.assertEqual(result["studentId"], "190000000001")
+        self.assertEqual(result["name"], "示例同学")
+        self.assertEqual(result["college"], "示例工学院")
+        self.assertEqual(result["major"], "示例工程")
+        self.assertEqual(result["className"], "2401")
+        self.assertNotIn("FIXTURE-", json.dumps(result, ensure_ascii=False))
+
+    def test_home_profile_extracts_name_and_student_id(self):
+        html = '<div class="personal-list"><a href="/eams/security/my.action" class="personal-name"> 示例同学(190000000001) </a></div>'
+        self.assertEqual(parse_home_profile(html), {"name": "示例同学", "studentId": "190000000001"})
+        self.assertIsNone(parse_home_profile("<html><title>教务首页</title></html>"))

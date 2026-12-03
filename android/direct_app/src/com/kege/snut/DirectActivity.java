@@ -50,7 +50,7 @@ public final class DirectActivity extends Activity {
                 if ("GET".equals(request.getMethod()) && "https".equals(uri.getScheme()) &&
                         "kege.invalid".equals(uri.getEncodedAuthority())) {
                     String path = uri.getEncodedPath();
-                    if (path != null && path.matches("/(index\\.html|app\\.js|(?:style|direct)\\.css|native/(crypto|parse_timetable|parse_html_table|parse_exams|parse_grades|api|session|direct_session|direct_app|direct_api|bridge)\\.js|data/(exams|grades|timetable|periods|calendar_export)\\.js)")) {
+                    if (path != null && path.matches("/(index\\.html|app\\.js|(?:style|direct)\\.css|native/(crypto|parse_timetable|parse_html_table|parse_exams|parse_grades|parse_profile|api|session|direct_session|direct_app|direct_api|bridge)\\.js|data/(exams|grades|timetable|periods|calendar_export)\\.js)")) {
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" : "application/javascript";
                         String relPath = path.substring(1);
                         try {
@@ -92,12 +92,14 @@ public final class DirectActivity extends Activity {
 
         private final SnapshotStore exams;
         private final SnapshotStore grades;
+        private final SnapshotStore profile;
 
         DirectStorage(Activity activity) {
             credentials = new CredentialStore(activity);
             snapshots = new SnapshotStore(activity);
             exams = new SnapshotStore(activity, "exams");
             grades = new SnapshotStore(activity, "grades");
+            profile = new SnapshotStore(activity, "profile");
         }
 
         @JavascriptInterface public String loadCredentials() {
@@ -182,6 +184,17 @@ public final class DirectActivity extends Activity {
             catch (Exception ignored) { return "[]"; }
         }
 
+        @JavascriptInterface public boolean saveProfile(String json, String updatedAt) {
+            if (json == null || json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 64 * 1024) return false;
+            try { profile.save("current", json, updatedAt); return true; }
+            catch (Exception ignored) { return false; }
+        }
+
+        @JavascriptInterface public String loadProfile() {
+            try { return profile.load("current"); }
+            catch (Exception ignored) { return ""; }
+        }
+
         @JavascriptInterface public boolean clearSnapshot() {
             boolean cleared = true;
             try { snapshots.clear(); }
@@ -189,6 +202,8 @@ public final class DirectActivity extends Activity {
             try { exams.clear(); }
             catch (Exception ignored) { cleared = false; }
             try { grades.clear(); }
+            catch (Exception ignored) { cleared = false; }
+            try { profile.clear(); }
             catch (Exception ignored) { cleared = false; }
             return cleared;
         }
