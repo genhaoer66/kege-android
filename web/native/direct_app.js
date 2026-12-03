@@ -503,6 +503,7 @@ window.KegeDirectLogout = () => {
   const clearedCredentials = storage.clearCredentials();
   gradeApi.reset();
   const clearedSnapshots = api.clear();
+  try { globalThis.KegeTimetableData?.clearCustomCourses?.(globalThis.localStorage); } catch (_) {}
   refreshExamTerms("current");
   examStatus("");
   refreshGradeTerms("current");

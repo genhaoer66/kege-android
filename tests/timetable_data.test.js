@@ -61,3 +61,41 @@ test("snapshot status distinguishes local cache, fresh data, older data and miss
     {warning: true, label: "正在显示本机缓存 · 上次更新：未知"});
   assert.deepEqual(data.snapshotStatus({}, today), {warning: true, label: "课表更新时间未知"});
 });
+
+test("custom course week expression parser and local storage CRUD", function () {
+  assert.deepEqual(data.parseWeeksExpression("1-4"), [1, 2, 3, 4]);
+  assert.deepEqual(data.parseWeeksExpression("1-6单"), [1, 3, 5]);
+  assert.deepEqual(data.parseWeeksExpression("1-6双，8-9"), [2, 4, 6, 8, 9]);
+  assert.equal(data.parseWeeksExpression("5-2"), null);
+  assert.equal(data.parseWeeksExpression("0-3"), null);
+  assert.equal(data.parseWeeksExpression(""), null);
+  assert.equal(data.formatWeeksCompact([1, 2, 3, 5, 7, 8]), "1-3,5,7-8");
+
+  const store = memory();
+  const created = data.upsertCustomCourse(store, "2026-1", {
+    name: "英语角", day: 2, units: [4, 5], weeks: [1, 2, 3], room: "南区 3-102", teachers: ""
+  }, 10);
+  assert.ok(created && created.custom === true && created.id);
+  assert.equal(data.loadCustomCourses(store, "2026-1", 10).length, 1);
+  assert.equal(data.loadCustomCourses(store, "2026-2", 10).length, 0);
+
+  const edited = data.upsertCustomCourse(store, "2026-1", {
+    id: created.id, name: "英语口语角", day: 2, units: [4, 5], weeks: [1, 3], room: "2-201", teachers: "外教"
+  }, 10);
+  assert.equal(edited.id, created.id);
+  assert.equal(data.loadCustomCourses(store, "2026-1", 10)[0].name, "英语口语角");
+
+  assert.deepEqual(
+    data.findCourseConflicts(
+      [{name: "高等数学", day: 2, units: [3, 4], weeks: [1, 2]}],
+      edited,
+      "other"
+    ),
+    ["高等数学"]
+  );
+  assert.deepEqual(data.findCourseConflicts([edited], edited, edited.id), []);
+
+  assert.equal(data.deleteCustomCourse(store, "2026-1", created.id), true);
+  assert.equal(data.loadCustomCourses(store, "2026-1", 10).length, 0);
+  assert.equal(data.clearCustomCourses(store), true);
+});

@@ -6,7 +6,7 @@
   var directCalendar = window.KegeDirectCalendar;
   var vpsExams = !direct && !!window.KegeApi && new URLSearchParams(window.location.search).get("vps") === "1";
   var WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-  var state = {data: null, currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, section: "course", courseScroll: 0, courseTimes: new Map(), unitTimes: new Map(), settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null};
+  var state = {data: null, schoolCourses: [], currentWeek: null, week: 1, view: "today", todayIso: "", trigger: null, closing: null, section: "course", courseScroll: 0, courseTimes: new Map(), unitTimes: new Map(), settingsRequest: 0, settings: null, semesters: [], originalSemesterStart: null, sheetCourse: null, customEditingId: null, customTrigger: null};
   var POEMS = [
     ["白日依山尽，黄河入海流。", "王之涣《登鹳雀楼》"],
     ["欲穷千里目，更上一层楼。", "王之涣《登鹳雀楼》"],
@@ -346,11 +346,14 @@
   function start(data) {
     state.data = data;
     state.data.unit_count = Math.min(data.unit_count || 10, 10);
-    state.data.courses = (data.courses || []).map(function (course) {
+    state.schoolCourses = (data.courses || []).filter(function (course) {
+      return !course || !course.custom;
+    }).map(function (course) {
       course.units = (course.units || []).filter(function (unit) { return Number.isInteger(unit) && unit >= 0 && unit < state.data.unit_count; });
       return course;
     }).filter(function (course) { return course.units.length > 0; });
     if (!window.KegeApi && window.KegeTimetableData) window.KegeTimetableData.rememberSnapshot(window.localStorage, state.data);
+    refreshMergedCourses();
     state.originalSemesterStart = data.semester_start || null;
     state.settings = (direct ? null : state.settings) || {campus: "south", semesterStarts: {}, selectedSemesterId: null};
     state.semesters = state.semesters || [];
@@ -380,6 +383,13 @@
         });
       } else { updateSemesterStart(); render(); }
     }).catch(function () { /* 设置和学期列表离线不可用时，仍展示当前内存课表。 */ });
+  }
+  function refreshMergedCourses() {
+    if (!state.data) return;
+    var custom = window.KegeTimetableData && typeof window.KegeTimetableData.loadCustomCourses === "function"
+      ? window.KegeTimetableData.loadCustomCourses(window.localStorage, currentSemesterKey(), state.data.unit_count)
+      : [];
+    state.data.courses = state.schoolCourses.concat(custom);
   }
   function currentSemesterKey() {
     if (!state.data) return "__preview__";
@@ -445,9 +455,12 @@
       var body = node("span", "course-body");
       body.appendChild(node("span", "course-name", course.name));
       var room = node("span", "course-room"); room.appendChild(icon("pin")); room.appendChild(node("span", null, course.room || "教室待定")); body.appendChild(room);
-      body.appendChild(node("span", "course-teacher", course.teachers || "教师待定"));
+      body.appendChild(node("span", "course-teacher", course.teachers || (course.custom ? "自添课程" : "教师待定")));
+      var badges = node("span", "course-badges");
       var live = node("span", "course-live-label", "正在上课"); live.hidden = true;
-      body.appendChild(live);
+      badges.appendChild(live);
+      if (course.custom) badges.appendChild(node("span", "course-custom-tag", "自添"));
+      body.appendChild(badges);
       card.appendChild(time); card.appendChild(body); list.appendChild(card);
       markCourseTime(card, course, week);
     });
@@ -909,13 +922,13 @@
     if (effectiveWeek() !== null) changeWeek(effectiveWeek());
   }
   function openSheet(course, week, trigger) {
-    clearTimeout(state.closing); state.trigger = trigger;
+    clearTimeout(state.closing); state.trigger = trigger; state.sheetCourse = course;
     var sheet = $("sheet"); sheet.classList.remove("closing");
     $("sheet-meta").textContent = "周" + WEEKDAYS[course.day] + " · 第 " + unitText(course) + " 节";
     $("sheet-name").textContent = course.name;
     $("sheet-dialog").setAttribute("data-tone", String(hueOf(course.name)));
     var facts = $("sheet-facts"); facts.textContent = "";
-    [["pin", "教室", course.room || "待定"], ["person", "教师", course.teachers || "—"], ["calendar", "周次", "第 " + weekText(course.weeks) + " 周（共 " + course.weeks.length + " 周）"]].forEach(function (fact) {
+    [["pin", "教室", course.room || "待定"], ["person", "教师", course.teachers || (course.custom ? "自添课程" : "—")], ["calendar", "周次", "第 " + weekText(course.weeks) + " 周（共 " + course.weeks.length + " 周）"]].forEach(function (fact) {
       var row = node("div", "fact"), term = node("dt"); term.appendChild(icon(fact[0])); term.appendChild(node("span", null, fact[1])); row.appendChild(term); row.appendChild(node("dd", null, fact[2])); facts.appendChild(row);
     });
     var meetings = meetingsOf(course, week), list = $("meeting-list"); list.textContent = "";
@@ -925,6 +938,8 @@
       row.setAttribute("data-tone", String(hueOf(meeting.name)));
       row.appendChild(node("span", null, "周" + WEEKDAYS[meeting.day])); row.appendChild(node("span", null, "第 " + unitText(meeting) + " 节")); row.appendChild(node("span", null, meeting.room || "待定")); list.appendChild(row);
     });
+    var customActions = $("sheet-custom-actions");
+    if (customActions) customActions.hidden = !course.custom;
     sheet.hidden = false; document.body.classList.add("sheet-open");
     $("sheet-close").focus();
     $("app").setAttribute("aria-hidden", "true");
@@ -942,9 +957,11 @@
     }, reduced ? 0 : 160);
   }
   function bindEvents() {
+    var customDialog = $("custom-course-dialog");
     window.closeCourseDetails = function () {
       if (closeMenu(true)) return true;
       if ($("timetable-settings").open) { $("timetable-settings").close(); return true; }
+      if (customDialog && customDialog.open) { customDialog.close(); return true; }
       if (direct && !$("login").hidden && !$("login-back").hidden && !$("login-back").disabled) { $("login-back").click(); return true; }
       if (!$("logout-dialog").hidden) {
         $("logout-dialog").hidden = true; $("app").inert = false;
@@ -995,6 +1012,138 @@
     function showTimetableSettings(trigger) {
       state.settingsTrigger = trigger;
       settingsDialog.showModal(); openSettings();
+    }
+    function buildUnitOptions(select, count) {
+      select.textContent = "";
+      for (var i = 1; i <= count; i++) {
+        var opt = node("option", null, "第 " + i + " 节");
+        opt.value = String(i);
+        select.appendChild(opt);
+      }
+    }
+    function readDraftFromForm() {
+      var start = Number($("custom-course-start").value), end = Number($("custom-course-end").value);
+      var units = [];
+      for (var u = Math.min(start, end); u <= Math.max(start, end); u++) units.push(u - 1);
+      var weeks = window.KegeTimetableData ? window.KegeTimetableData.parseWeeksExpression($("custom-course-weeks").value) : null;
+      return {
+        id: state.customEditingId || undefined,
+        name: $("custom-course-name").value.trim(),
+        day: Number($("custom-course-day").value),
+        units: units,
+        weeks: weeks || [],
+        room: $("custom-course-room").value.trim(),
+        teachers: $("custom-course-teachers").value.trim(),
+        start: start,
+        end: end
+      };
+    }
+    function checkCustomConflict() {
+      var note = $("custom-course-conflict");
+      if (!note || !state.data || !window.KegeTimetableData) return;
+      var draft = readDraftFromForm();
+      if (!draft.weeks.length || draft.start > draft.end) { note.hidden = true; return; }
+      var conflicts = window.KegeTimetableData.findCourseConflicts(state.data.courses, draft, state.customEditingId);
+      if (conflicts.length) {
+        note.textContent = "提示：该时段已有《" + conflicts.join("、") + "》，保存后整周格子优先显示新课程。";
+        note.hidden = false;
+      } else {
+        note.hidden = true;
+      }
+    }
+    function openCustomCourseDialog(course, trigger) {
+      if (!customDialog || !state.data) return;
+      state.customTrigger = trigger || $("add-course-btn") || more;
+      state.customEditingId = course && course.id ? course.id : null;
+      var unitCount = state.data.unit_count || 10;
+      buildUnitOptions($("custom-course-start"), unitCount);
+      buildUnitOptions($("custom-course-end"), unitCount);
+      $("custom-course-title").textContent = course ? "编辑课程" : "添加课程";
+      $("custom-course-name").value = course ? course.name : "";
+      $("custom-course-day").value = String(course ? course.day : weekdayIndex(todayDate()));
+      var minUnit = course && course.units.length ? Math.min.apply(null, course.units) + 1 : 1;
+      var maxUnit = course && course.units.length ? Math.max.apply(null, course.units) + 1 : Math.min(2, unitCount);
+      $("custom-course-start").value = String(minUnit);
+      $("custom-course-end").value = String(maxUnit);
+      var weeksStr = course && window.KegeTimetableData ? window.KegeTimetableData.formatWeeksCompact(course.weeks) : "1-" + Math.max(totalWeeks(), 16);
+      $("custom-course-weeks").value = weeksStr;
+      $("custom-course-room").value = course ? (course.room || "") : "";
+      $("custom-course-teachers").value = course ? (course.teachers || "") : "";
+      $("custom-course-error").hidden = true;
+      $("custom-course-error").textContent = "";
+      checkCustomConflict();
+      customDialog.showModal();
+      $("custom-course-name").focus();
+    }
+    if ($("menu-add-course")) $("menu-add-course").onclick = function () { openCustomCourseDialog(null, more); };
+    if ($("add-course-btn")) $("add-course-btn").onclick = function () { openCustomCourseDialog(null, this); };
+    if ($("sheet-edit-course")) $("sheet-edit-course").onclick = function () {
+      var target = state.sheetCourse;
+      if (!target || !target.custom) return;
+      state.trigger = null;
+      closeSheet();
+      openCustomCourseDialog(target, $("add-course-btn") || more);
+    };
+    if ($("sheet-delete-course")) $("sheet-delete-course").onclick = function () {
+      var target = state.sheetCourse;
+      if (!target || !target.custom || !window.KegeTimetableData) return;
+      window.KegeTimetableData.deleteCustomCourse(window.localStorage, currentSemesterKey(), target.id);
+      refreshMergedCourses();
+      state.week = boundedWeek(state.week, totalWeeks());
+      render();
+      closeSheet();
+    };
+    if (customDialog) {
+      customDialog.addEventListener("close", function () {
+        var t = state.customTrigger;
+        state.customTrigger = null;
+        if (t && document.documentElement.contains(t) && !t.closest("[hidden]")) t.focus();
+      });
+      $("custom-course-cancel").addEventListener("click", function () { customDialog.close(); });
+      $("custom-course-start").addEventListener("change", function () {
+        if (Number($("custom-course-end").value) < Number(this.value)) $("custom-course-end").value = this.value;
+        checkCustomConflict();
+      });
+      ["custom-course-day", "custom-course-end", "custom-course-weeks"].forEach(function (id) {
+        $(id).addEventListener("change", checkCustomConflict);
+      });
+      $("custom-course-weeks").addEventListener("input", checkCustomConflict);
+      customDialog.querySelectorAll("[data-week-preset]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var maxW = Math.max(totalWeeks(), 16);
+          var kind = btn.getAttribute("data-week-preset");
+          $("custom-course-weeks").value = kind === "odd" ? "1-" + maxW + "单" :
+            kind === "even" ? (maxW >= 2 ? "2-" + maxW + "双" : "2双") :
+            kind === "current" ? String(state.week || 1) : "1-" + maxW;
+          checkCustomConflict();
+        });
+      });
+      $("custom-course-form").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var err = $("custom-course-error");
+        err.hidden = true;
+        var draft = readDraftFromForm();
+        if (!draft.name) {
+          err.textContent = "请填写课程名称"; err.hidden = false; $("custom-course-name").focus(); return;
+        }
+        if (draft.start > draft.end) {
+          err.textContent = "结束节次不能早于开始节次"; err.hidden = false; $("custom-course-end").focus(); return;
+        }
+        if (!draft.weeks.length) {
+          err.textContent = "周次格式无效，可填如 1-16、1-8单 或 1,3,5"; err.hidden = false; $("custom-course-weeks").focus(); return;
+        }
+        if (!window.KegeTimetableData) return;
+        var saved = window.KegeTimetableData.upsertCustomCourse(window.localStorage, currentSemesterKey(), draft, state.data.unit_count);
+        if (!saved) {
+          err.textContent = "未能保存课程，请检查输入后重试"; err.hidden = false; return;
+        }
+        refreshMergedCourses();
+        if (state.week && saved.weeks.indexOf(state.week) === -1) {
+          state.week = boundedWeek(saved.weeks[0], totalWeeks());
+        }
+        render();
+        customDialog.close();
+      });
     }
     $("menu-settings").onclick = function () { showTimetableSettings(more); };
     $("semester-adjust").onclick = function () { setEstimateExpanded($("semester-adjustments").hidden); };
@@ -1124,7 +1273,7 @@
     });
     document.addEventListener("keydown", function (event) {
       var menu = currentMenu();
-      if (event.defaultPrevented || $("timetable-settings").open || (menu && !menu.hidden)) return;
+      if (event.defaultPrevented || $("timetable-settings").open || (customDialog && customDialog.open) || (menu && !menu.hidden)) return;
       if (!$("logout-dialog").hidden) {
         if (event.key === "Escape") { event.preventDefault(); window.closeCourseDetails(); }
         if (event.key === "Tab") {

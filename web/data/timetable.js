@@ -9,6 +9,8 @@
   // 只缓存已同步快照；学期 ID 来自快照字段，不从未知学校接口推断或拼造。
   var PREFIX = "snut.timetable.semester.";
   var LIST_KEY = "snut.timetable.semesters";
+  var CUSTOM_KEY = "kege.customCourses.v1";
+  var MAX_CUSTOM_WEEKS = 30;
 
   function storageOrNull(storage) {
     return storage && typeof storage.getItem === "function" && typeof storage.setItem === "function" ? storage : null;
@@ -116,6 +118,120 @@
     var date = dateValue(value);
     return !!date && date.getDay() === 1;
   }
+  function parseWeeksExpression(raw) {
+    if (typeof raw !== "string") return null;
+    var text = raw.trim();
+    if (!text) return null;
+    var normalized = text.replace(/[，、]/g, ",").replace(/[–—~]/g, "-").replace(/第/g, "").replace(/周/g, "");
+    var parts = normalized.split(","), result = Object.create(null);
+    for (var i = 0; i < parts.length; i++) {
+      var token = parts[i].trim();
+      if (!token) return null;
+      var parity = 0;
+      if (token.slice(-1) === "单") { parity = 1; token = token.slice(0, -1).trim(); }
+      else if (token.slice(-1) === "双") { parity = 2; token = token.slice(0, -1).trim(); }
+      var range = token.match(/^(\d{1,2})\s*-\s*(\d{1,2})$/);
+      var single = !range && token.match(/^(\d{1,2})$/);
+      if (!range && !single) return null;
+      var from = Number(range ? range[1] : single[1]);
+      var to = Number(range ? range[2] : single[1]);
+      if (from < 1 || to > MAX_CUSTOM_WEEKS || from > to) return null;
+      for (var w = from; w <= to; w++) {
+        if (parity === 1 && w % 2 === 0) continue;
+        if (parity === 2 && w % 2 !== 0) continue;
+        result[w] = true;
+      }
+    }
+    var weeks = Object.keys(result).map(Number).sort(function (a, b) { return a - b; });
+    return weeks.length ? weeks : null;
+  }
+  function formatWeeksCompact(weeks) {
+    if (!Array.isArray(weeks) || !weeks.length) return "";
+    var sorted = weeks.slice().sort(function (a, b) { return a - b; });
+    var out = [], start = sorted[0], prev = sorted[0];
+    for (var i = 1; i <= sorted.length; i++) {
+      if (sorted[i] === prev + 1) { prev = sorted[i]; continue; }
+      out.push(start === prev ? String(start) : start + "-" + prev);
+      start = prev = sorted[i];
+    }
+    return out.join(",");
+  }
+  function uniqueSortedInts(values, min, max) {
+    if (!Array.isArray(values)) return [];
+    var seen = Object.create(null);
+    values.forEach(function (v) {
+      if (Number.isInteger(v) && v >= min && v <= max) seen[v] = true;
+    });
+    return Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
+  }
+  function normalizeCustomCourse(input, unitCount) {
+    if (!input || typeof input !== "object") return null;
+    var limit = Number.isInteger(unitCount) && unitCount > 0 ? Math.min(unitCount, 10) : 10;
+    var name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "";
+    if (!name) return null;
+    var day = input.day;
+    if (!Number.isInteger(day) || day < 0 || day > 6) return null;
+    var units = uniqueSortedInts(input.units, 0, limit - 1);
+    var weeks = uniqueSortedInts(input.weeks, 1, MAX_CUSTOM_WEEKS);
+    if (!units.length || !weeks.length) return null;
+    var id = typeof input.id === "string" && input.id.trim() ? input.id.trim().slice(0, 64) :
+      "c_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+    var room = typeof input.room === "string" ? input.room.trim().slice(0, 80) : "";
+    var teachers = typeof input.teachers === "string" ? input.teachers.trim().slice(0, 80) : "";
+    return {id: id, name: name, day: day, units: units, weeks: weeks, room: room, teachers: teachers, custom: true};
+  }
+  function customBucketKey(semesterId) {
+    return typeof semesterId === "string" && semesterId.trim() ? semesterId.trim() : "__preview__";
+  }
+  function loadCustomCourses(storage, semesterId, unitCount) {
+    var all = readJson(storage, CUSTOM_KEY, {});
+    if (!all || typeof all !== "object" || Array.isArray(all)) return [];
+    var list = all[customBucketKey(semesterId)];
+    if (!Array.isArray(list)) return [];
+    return list.map(function (item) { return normalizeCustomCourse(item, unitCount); }).filter(Boolean);
+  }
+  function upsertCustomCourse(storage, semesterId, input, unitCount) {
+    if (!storageOrNull(storage)) return null;
+    var course = normalizeCustomCourse(input, unitCount);
+    if (!course) return null;
+    var key = customBucketKey(semesterId);
+    var all = readJson(storage, CUSTOM_KEY, {});
+    if (!all || typeof all !== "object" || Array.isArray(all)) all = {};
+    var current = loadCustomCourses(storage, key, unitCount).filter(function (item) { return item.id !== course.id; });
+    current.push(course);
+    all[key] = current;
+    return writeJson(storage, CUSTOM_KEY, all) ? course : null;
+  }
+  function deleteCustomCourse(storage, semesterId, id) {
+    if (!storageOrNull(storage) || typeof id !== "string" || !id) return false;
+    var key = customBucketKey(semesterId);
+    var all = readJson(storage, CUSTOM_KEY, {});
+    if (!all || typeof all !== "object" || Array.isArray(all) || !Array.isArray(all[key])) return false;
+    var next = all[key].filter(function (item) { return item && item.id !== id; });
+    if (next.length === all[key].length) return false;
+    all[key] = next;
+    return writeJson(storage, CUSTOM_KEY, all);
+  }
+  function clearCustomCourses(storage) {
+    var store = storageOrNull(storage);
+    if (!store || typeof store.removeItem !== "function") return false;
+    try { store.removeItem(CUSTOM_KEY); return true; } catch (_) { return false; }
+  }
+  function findCourseConflicts(courses, candidate, excludeId) {
+    if (!Array.isArray(courses) || !candidate) return [];
+    var names = [], seen = Object.create(null);
+    courses.forEach(function (other) {
+      if (!other || (excludeId && other.id === excludeId) || other.day !== candidate.day) return;
+      var unitOverlap = (other.units || []).some(function (u) { return candidate.units.indexOf(u) !== -1; });
+      if (!unitOverlap) return;
+      var weekOverlap = (other.weeks || []).some(function (w) { return candidate.weeks.indexOf(w) !== -1; });
+      if (weekOverlap && other.name && !seen[other.name]) {
+        seen[other.name] = true;
+        names.push(other.name);
+      }
+    });
+    return names;
+  }
 
   return {
     semesterKey: semesterKey,
@@ -126,6 +242,13 @@
     weekOf: weekOf,
     datesForWeek: datesForWeek,
     snapshotStatus: snapshotStatus,
-    isValidStart: isValidStart
+    isValidStart: isValidStart,
+    parseWeeksExpression: parseWeeksExpression,
+    formatWeeksCompact: formatWeeksCompact,
+    loadCustomCourses: loadCustomCourses,
+    upsertCustomCourse: upsertCustomCourse,
+    deleteCustomCourse: deleteCustomCourse,
+    clearCustomCourses: clearCustomCourses,
+    findCourseConflicts: findCourseConflicts
   };
 }));

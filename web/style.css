@@ -442,7 +442,24 @@ body.sheet-open {overflow:hidden}
  .settings-overview,.settings-subpage {animation:fade-in 120ms ease-out}
 }
 #timetable-settings {width:min(calc(100% - 32px),480px);padding:20px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sheet)}
-#timetable-settings::backdrop {background:var(--scrim)}
+#timetable-settings::backdrop,#custom-course-dialog::backdrop {background:var(--scrim)}
+.custom-course-bar {margin-top:12px}
+.add-course-btn {width:100%;margin-top:0;height:var(--tap);border-style:dashed;color:var(--text-2);font-size:var(--fs-small)}
+.course-badges {display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.course-badges .course-live-label {margin-top:0}
+.course-custom-tag {display:inline-block;padding-inline:5px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-2);color:var(--text-2);font-size:var(--fs-cap);font-weight:600}
+.sheet-custom-actions {display:flex;gap:8px;margin-top:16px}
+.sheet-custom-actions button {flex:1;margin-top:0}
+.sheet-custom-actions .danger-btn {color:var(--danger);border-color:var(--danger)}
+#custom-course-dialog {width:min(calc(100% - 32px),480px);max-height:90dvh;overflow-y:auto;padding:20px;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sheet)}
+.custom-course-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.custom-course-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.custom-course-grid label,.custom-course-pair label {margin-top:16px}
+.week-presets {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.week-presets button {min-height:32px;min-width:0;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-2);color:var(--text-2);font-size:var(--fs-cap)}
+.custom-course-conflict {margin-top:12px;padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-2);color:var(--text-2);font-size:var(--fs-small)}
+.custom-course-error {margin-top:10px;color:var(--danger);font-size:var(--fs-small);font-weight:600}
+@media (max-width:420px) { .custom-course-grid,.custom-course-pair {grid-template-columns:minmax(0,1fr)} }
 .drawing-title {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:24px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow-card);overflow:hidden}
 .drawing-title div {padding:8px;border:1px solid var(--border);min-width:0}
 .drawing-title dt {color:var(--text-3);font-size:var(--fs-cap)}
@@ -450,7 +467,7 @@ body.sheet-open {overflow:hidden}
 #drawing-date {font-size:var(--fs-small)}
 .dock button[aria-current="page"] {border-block-start:2px solid var(--text);background:var(--surface-2)}
 @media (max-width:480px) {#bar-update {display:none}}
-@media print {body {background:none}#course-options,#timetable-settings {display:none!important}}
+@media print {body {background:none}#course-options,#timetable-settings,#custom-course-dialog,.custom-course-bar,.sheet-custom-actions {display:none!important}}
 
 /* 尺寸由 CSS 管理，直连 CSP 下不写 style 属性。 */
 #grid.has-weekend {min-width:434px}
