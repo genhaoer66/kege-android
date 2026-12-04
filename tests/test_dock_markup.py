@@ -170,6 +170,9 @@ class DockMarkupTest(unittest.TestCase):
                 self.assertIn("appearance-settings", markup.ancestors["theme-options"])
                 self.assertIn("appearance-settings", markup.ancestors["scheme-options"])
                 self.assertIn("about-settings", markup.ancestors["privacy-summary"])
+                self.assertIn("hidden", markup.by_id["settings-item-diagnostic"][1])
+                self.assertIn("settings-overview", markup.ancestors["settings-item-diagnostic"])
+                self.assertIn("settings-item-diagnostic", markup.ancestors["settings-row-diagnostic"])
                 if entry.endswith("direct_login.html"):
                     self.assertIn("diagnostic-settings", markup.ancestors["settings-diagnostic-slot"])
                     self.assertIn("settings-diagnostic-slot", markup.ancestors["sync-diagnostic"])

@@ -1783,3 +1783,120 @@ test("direct smart semester reuse falls back to dataQuery.action when cached ter
     ]);
   }
 });
+
+test("diagnostics stay hidden by default and toggle on/off via 5 version taps", async () => {
+  const vm = require("node:vm");
+  const nodes = new Map();
+  const listeners = new Map();
+  const store = new Map();
+  const mockLocalStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+  };
+  const makeNode = (id) => ({
+    id, hidden: true,
+    disabled: false, value: "", checked: false, textContent: "", focused: false,
+    attrs: new Map(), labels: [{}], classList: {}, dataset: {},
+    addEventListener(type, fn) {
+      const list = listeners.get(`${id}:${type}`) || [];
+      list.push(fn);
+      listeners.set(`${id}:${type}`, list);
+    },
+    click() {
+      for (const fn of listeners.get(`${id}:click`) || []) fn();
+      if (typeof this.onclick === "function") this.onclick();
+    },
+    replaceChildren() {}, append() {}, focus() { this.focused = true; }, reset() { this.value = ""; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    removeAttribute(k) { this.attrs.delete(k); if (k === "src") delete this.src; },
+    hasAttribute(k) { return k === "src" ? typeof this.src === "string" : this.attrs.has(k); },
+  });
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode(id));
+    return nodes.get(id);
+  };
+  const fakeDiag = "诊断：#1 preflight GET https authserver.snut.edu.cn /authserver/login HTTP 0 network_error";
+  const fakeSession = {
+    active: false, challenge: null, prepared: null, authResult: null, trace: [],
+    diagnostic: () => fakeDiag,
+    stop() {},
+    async prefetch() { throw new Error("network"); },
+  };
+  const hooks = {
+    KegeApi: {handle: () => ({status: 200})},
+    KegeAppReload: async () => {},
+    KegeSession: {SessionError: class extends Error {}},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/native/direct_app.js"), "utf8"), {
+    document: {getElementById: get, querySelector: () => null},
+    window: hooks,
+    localStorage: mockLocalStorage,
+    KegeDirectUpdate: {
+      defaultManifestUrl: () => "https://example.com/version.json",
+      currentVersionName: () => "1.3.4",
+      currentBundleRevision: () => 10,
+    },
+    Option: function (label, value) { Object.assign(this, {label, value}); },
+    NativeBridge: {authBase: () => authBase, eamsBase: () => eamsBase, beginRound: () => true, endRound() {},
+      beginExamRound() {}, beginGradeRound() {}, finishRound() {}},
+    NativeStorage: Object.assign(gradeStorage(), {
+      clearCredentials: () => true, loadCredentials: () => "", listSemesters: () => "[]",
+      saveSnapshot: () => true, saveCredentials: () => true,
+    }),
+    KegeDirect: {
+      DirectSession: function () { return fakeSession; },
+      createGradeApi: () => ({terms: () => [], populatedTerms: () => [], hasCurrentGrades: () => false, grades: async () => null, isUnpublished: () => false, reset() {}, syncWithFallback: async () => ({reason: null})}),
+      createExamApi: () => ({terms: () => [], exams: async () => null, clear: () => true, markCached() {}, sync: async () => { throw new Error("boom"); }}),
+    },
+    KegeBridge: {createNativeRequest: () => async () => ({status: 200, body: ""})},
+    KegeExams: {createView: () => ({enter() {}, leave() {}})},
+    KegeGrades: {createView: () => ({enter() {}, leave() {}})},
+    KegeApi: hooks.KegeApi, KegeSession: hooks.KegeSession,
+    setTimeout, clearTimeout,
+  });
+
+  // Default state: diagnostic menu item stays hidden.
+  assert.equal(get("settings-item-diagnostic").hidden, true);
+  assert.equal(get("sync-diagnostic").hidden, true);
+
+  // Trigger a login prefetch failure -> diagnostic stays hidden from regular users.
+  hooks.KegeNetworkLogin.show();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(get("settings-item-diagnostic").hidden, true);
+  assert.equal(get("sync-diagnostic").hidden, true);
+  assert.equal(get("sync-diagnostic").value, "");
+  assert.equal(get("login-diagnostic-slot").hidden, true);
+
+  // Trigger an exam sync failure -> status shows friendly message only, without diagnostic suffix.
+  get("login").hidden = true;
+  get("sync-exams").click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(get("exam-round-status").textContent, "考试同步失败，已保留本机已有的考试安排。");
+  assert.doesNotMatch(get("exam-round-status").textContent, /诊断：#/);
+
+  // 4 taps are not enough.
+  for (let i = 0; i < 4; i++) get("update-version").click();
+  assert.equal(get("settings-item-diagnostic").hidden, true);
+  assert.equal(store.get("kege.direct.diagnosticMode"), undefined);
+
+  // 5th tap enables diagnostic mode and reveals captured diagnostics.
+  get("update-version").click();
+  assert.equal(store.get("kege.direct.diagnosticMode"), "1");
+  assert.equal(get("settings-item-diagnostic").hidden, false);
+  assert.equal(get("sync-diagnostic").hidden, false);
+  assert.equal(get("sync-diagnostic").value, fakeDiag);
+  assert.equal(get("login-diagnostic-slot").hidden, false);
+  assert.equal(get("exam-round-status").textContent, `考试同步失败，已保留本机已有的考试安排。 ${fakeDiag}`);
+  assert.equal(get("update-status").textContent, "已开启脱敏诊断（返回「我的」查看）");
+
+  // 5 more taps hide diagnostic mode again.
+  for (let i = 0; i < 5; i++) get("update-version").click();
+  assert.equal(store.has("kege.direct.diagnosticMode"), false);
+  assert.equal(get("settings-item-diagnostic").hidden, true);
+  assert.equal(get("sync-diagnostic").hidden, true);
+  assert.equal(get("sync-diagnostic").value, "");
+  assert.equal(get("login-diagnostic-slot").hidden, true);
+  assert.equal(get("exam-round-status").textContent, "考试同步失败，已保留本机已有的考试安排。");
+  assert.equal(get("update-status").textContent, "已隐藏脱敏诊断");
+});

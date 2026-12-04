@@ -44,8 +44,44 @@ function refreshExamTerms(selected = examPicker.value) {
   if (terms.some(({id}) => id === selected)) examPicker.value = selected;
   globalThis.KegeSyncPickers?.();
 }
+const DIAGNOSTIC_MODE_KEY = "kege.direct.diagnosticMode";
+let diagnosticMode = false;
+try { diagnosticMode = globalThis.localStorage?.getItem(DIAGNOSTIC_MODE_KEY) === "1"; } catch (_) {}
+let lastDiagnostic = "";
+let lastExamMessage = "";
+let lastExamDiagnostic = "";
+function syncDiagnosticUI() {
+  const item = $("settings-item-diagnostic");
+  if (item) item.hidden = !diagnosticMode;
+  const field = $("sync-diagnostic");
+  if (field) {
+    field.value = diagnosticMode ? lastDiagnostic : "";
+    field.hidden = !diagnosticMode || !lastDiagnostic;
+  }
+  const loginSlot = $("login-diagnostic-slot");
+  if (loginSlot) loginSlot.hidden = !diagnosticMode || !lastDiagnostic;
+  const examLine = $("exam-round-status");
+  if (examLine && (lastExamMessage || lastExamDiagnostic)) {
+    examLine.textContent = diagnosticMode ? [lastExamMessage, lastExamDiagnostic].filter(Boolean).join(" ") : lastExamMessage;
+  }
+}
+function applyDiagnosticMode(enabled) {
+  diagnosticMode = Boolean(enabled);
+  try {
+    if (diagnosticMode) globalThis.localStorage?.setItem(DIAGNOSTIC_MODE_KEY, "1");
+    else globalThis.localStorage?.removeItem(DIAGNOSTIC_MODE_KEY);
+  } catch (_) {}
+  syncDiagnosticUI();
+}
 const examStatus = (message, diagnostic = "") => {
-  $("exam-round-status").textContent = [message, diagnostic].filter(Boolean).join(" ");
+  lastExamMessage = message || "";
+  lastExamDiagnostic = diagnostic || "";
+  if (diagnostic) lastDiagnostic = diagnostic;
+  const examLine = $("exam-round-status");
+  if (examLine) {
+    examLine.textContent = diagnosticMode ? [lastExamMessage, lastExamDiagnostic].filter(Boolean).join(" ") : lastExamMessage;
+  }
+  syncDiagnosticUI();
 };
 const examView = KegeExams.createView($, node, () => api.exams(examPicker.value), () => null, true, {readOnly: true});
 const gradePicker = $("grade-picker");
@@ -187,9 +223,8 @@ const status = (message, diagnostic = "", publishToSettings = true) => {
     line.textContent = message;
     if (publishToSettings) $("app-sync-status").textContent = message;
   }
-  const field = $("sync-diagnostic");
-  field.value = diagnostic;
-  field.hidden = $("login-diagnostic-slot").hidden = !diagnostic;
+  lastDiagnostic = diagnostic || "";
+  syncDiagnosticUI();
 };
 function progress(step, message) {
   loginRound.step = step;
@@ -823,6 +858,20 @@ window.KegeDirectLogout = () => {
   const vName = updater.currentVersionName();
   const rev = typeof updater.currentBundleRevision === "function" ? updater.currentBundleRevision() : 1;
   versionLine.textContent = `当前版本：v${vName || "?"}${rev > 1 ? `（资源 r${rev}）` : ""}`;
+  let diagTapCount = 0;
+  let diagLastTapAt = 0;
+  versionLine?.addEventListener?.("click", () => {
+    const now = Date.now();
+    diagTapCount = now - diagLastTapAt <= 1500 ? diagTapCount + 1 : 1;
+    diagLastTapAt = now;
+    if (diagTapCount >= 5) {
+      diagTapCount = 0;
+      diagLastTapAt = 0;
+      const enabled = !diagnosticMode;
+      applyDiagnosticMode(enabled);
+      updateStatus.textContent = enabled ? "已开启脱敏诊断（返回「我的」查看）" : "已隐藏脱敏诊断";
+    }
+  });
   if (pinnedUrl) {
     urlBox.hidden = true;
   } else {
@@ -917,5 +966,6 @@ window.KegeDirectLogout = () => {
     }, 250);
   }
 })();
+syncDiagnosticUI();
 controls();
 })();
