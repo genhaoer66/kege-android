@@ -257,10 +257,12 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 .next-hero-room .icon { width:15px; height:15px; }
 
 #today-list { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
-.course { position:relative; display:grid; grid-template-columns:64px minmax(0,1fr) auto; gap:10px 12px; align-items:center; min-height:74px; width:100%; text-align:left; background:var(--surface); border:1px solid var(--border); border-radius:var(--r-md); padding:13px 15px; box-shadow:var(--shadow-card); }
+.course { position:relative; display:grid; grid-template-columns:minmax(64px,auto) minmax(0,1fr) auto; gap:10px 12px; align-items:center; min-height:74px; width:100%; text-align:left; background:var(--surface); border:1px solid var(--border); border-radius:var(--r-md); padding:13px 15px; box-shadow:var(--shadow-card); }
 .course-time { display:flex; flex-direction:column; gap:2px; font-family:var(--font-num); }
 .course-start { font-size:17px; font-weight:700; line-height:1.15; white-space:nowrap; }
-.course-end { font-size:var(--fs-micro); line-height:1.25; color:var(--text-3); white-space:nowrap; }
+.course-end, .course-unit { font-size:var(--fs-micro); line-height:1.2; white-space:nowrap; }
+.course-end { color:var(--text-2); }
+.course-unit { color:var(--text-3); }
 .course-body { display:flex; min-width:0; flex-direction:column; gap:4px; }
 .course-name { font-size:var(--fs-h3); line-height:22px; font-weight:700; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
 .course-meta { display:flex; flex-wrap:wrap; align-items:center; gap:3px 10px; font-size:var(--fs-small); line-height:18px; color:var(--text-2); }
@@ -571,8 +573,7 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 :root[data-theme="colorgrid"] .date-line { border-inline-start:0; padding-inline-start:0; color:var(--text-3); }
 :root[data-theme="colorgrid"] .next-hero { border:0; border-radius:16px; box-shadow:none; }
 :root[data-theme="colorgrid"] .course:not(.is-past) { background:var(--c-bg); color:var(--c-text); border-color:transparent; border-radius:14px; box-shadow:none; }
-:root[data-theme="colorgrid"] .course:not(.is-past) .course-room,
-:root[data-theme="colorgrid"] .course:not(.is-past) .course-teacher { color:var(--c-text); opacity:.86; }
+:root[data-theme="colorgrid"] .course:not(.is-past) :is(.course-end,.course-unit,.course-room,.course-teacher) { color:var(--c-text); opacity:.86; }
 :root[data-theme="colorgrid"] .course:not(.is-past) .course-state-tag { background:var(--surface); color:var(--c-text); }
 :root[data-theme="colorgrid"] .course.is-past { background:var(--surface); color:var(--text-3); border-color:var(--border); box-shadow:none; }
 :root[data-theme="colorgrid"] .now-divider { background:transparent; border:0; padding:2px 0; border-radius:0; }
@@ -602,7 +603,7 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 :root[data-theme="drafting"] .hero-dot { display:none; }
 :root[data-theme="drafting"] .next-hero-title { font-size:28px; }
 :root[data-theme="drafting"] #today-list { gap:0; border-top:1px solid var(--text); }
-:root[data-theme="drafting"] .course { border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; padding:13px 0; box-shadow:none; }
+:root[data-theme="drafting"] .course { grid-template-columns:minmax(72px,auto) minmax(0,1fr) auto; border:0; border-bottom:1px solid var(--border); border-radius:0; background:transparent; padding:13px 0; box-shadow:none; }
 :root[data-theme="drafting"] .course-time { border-inline-end:1px solid var(--border); padding-inline-end:10px; }
 :root[data-theme="drafting"] .course-state-tag { border-radius:0; border:1px solid var(--border); background:transparent; color:var(--text-3); padding:1px 6px; }
 :root[data-theme="drafting"] .course.is-next .course-state-tag,
@@ -740,7 +741,8 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 :root[data-theme="matcha"] .next-hero-badge { background:var(--accent); color:var(--on-accent); border-radius:12px 12px 12px 4px; }
 :root[data-theme="matcha"] .hero-dot { background:var(--on-accent); }
 :root[data-theme="matcha"] :is(.course,.grade-summary,.exam-item,.grade-row,.week-picker) { border-radius:18px 18px 18px 4px; box-shadow:0 3px 0 color-mix(in srgb, var(--border) 55%, transparent), 0 6px 14px -6px rgba(22,41,27,.07); }
-:root[data-theme="matcha"] .course-time { background:var(--surface-2); border-radius:12px; padding:7px 6px; align-items:center; text-align:center; }
+:root[data-theme="matcha"] .course { grid-template-columns:minmax(72px,auto) minmax(0,1fr) auto; }
+:root[data-theme="matcha"] .course-time { background:var(--surface-2); border-radius:12px; padding:7px 8px; align-items:center; text-align:center; }
 :root[data-theme="matcha"] .course.is-next { border-color:var(--accent); }
 :root[data-theme="matcha"] .dock { border-radius:20px 20px 0 0; box-shadow:0 -4px 18px rgba(22,41,27,.08); }
 :root[data-theme="matcha"] .dock button[aria-current="page"] .dock-pill { background:var(--accent-soft); color:var(--accent); border-radius:14px 14px 14px 4px; }
@@ -762,9 +764,9 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 :root[data-theme="bauhaus"] .next-hero-badge { background:#141414; color:#FFFFFF; border-radius:0; }
 :root[data-theme="bauhaus"] .hero-dot { background:var(--bauhaus-yellow); border-radius:0; }
 :root[data-theme="bauhaus"] #today-list { gap:12px; }
-:root[data-theme="bauhaus"] .course { grid-template-columns:74px minmax(0,1fr) auto; padding:0; gap:0; align-items:stretch; overflow:hidden; box-shadow:4px 4px 0 var(--border); }
-:root[data-theme="bauhaus"] .course-time { background:var(--text); color:var(--bg); padding:12px 6px; justify-content:center; align-items:center; text-align:center; border-inline-end:2px solid var(--border); }
-:root[data-theme="bauhaus"] .course-time .course-end { color:inherit; opacity:.78; }
+:root[data-theme="bauhaus"] .course { grid-template-columns:minmax(76px,auto) minmax(0,1fr) auto; padding:0; gap:0; align-items:stretch; overflow:hidden; box-shadow:4px 4px 0 var(--border); }
+:root[data-theme="bauhaus"] .course-time { background:var(--text); color:var(--bg); padding:12px 8px; justify-content:center; align-items:center; text-align:center; border-inline-end:2px solid var(--border); }
+:root[data-theme="bauhaus"] .course-time :is(.course-end,.course-unit) { color:inherit; opacity:.78; }
 :root[data-theme="bauhaus"] .course.is-next .course-time { background:var(--bauhaus-red); color:#FFFFFF; }
 :root[data-theme="bauhaus"] .course-body { padding:12px 10px 12px 12px; justify-content:center; }
 :root[data-theme="bauhaus"] .course-side { padding:12px 12px 12px 0; }

@@ -524,8 +524,11 @@
       var timeStart = node("strong", "course-start", unitText(course) + "节");
       var timeEnd = node("span", "course-end");
       timeEnd.hidden = true;
+      var timeUnit = node("span", "course-unit");
+      timeUnit.hidden = true;
       time.appendChild(timeStart);
       time.appendChild(timeEnd);
+      time.appendChild(timeUnit);
 
       var body = node("span", "course-body");
       body.appendChild(node("span", "course-name", course.name));
@@ -543,7 +546,7 @@
 
       card.appendChild(time); card.appendChild(body); card.appendChild(side); list.appendChild(card);
       if (isActualToday) markCourseTime(card, course, week);
-      entries.push({course: course, card: card, timeStart: timeStart, timeEnd: timeEnd, stateTag: stateTag, start: "", end: ""});
+      entries.push({course: course, card: card, timeStart: timeStart, timeEnd: timeEnd, timeUnit: timeUnit, stateTag: stateTag, start: "", end: ""});
     });
 
     function syncHeroAndTimeline() {
@@ -662,8 +665,10 @@
             entry.start = pStart.start;
             entry.end = pEnd.end;
             entry.timeStart.textContent = entry.start;
-            entry.timeEnd.textContent = entry.end + " · " + unitText(entry.course) + "节";
+            entry.timeEnd.textContent = entry.end;
             entry.timeEnd.hidden = false;
+            entry.timeUnit.textContent = unitText(entry.course) + "节";
+            entry.timeUnit.hidden = false;
           }
         });
       })).then(syncHeroAndTimeline).catch(function () {});
