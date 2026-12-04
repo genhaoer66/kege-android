@@ -1,5 +1,12 @@
 # 课格 Kege
 
+[![Version](https://img.shields.io/github/v/tag/genhaoer66/kege-android?sort=semver&label=version&style=flat-square&color=2563EB)](https://github.com/genhaoer66/kege-android/releases)
+![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)
+[![APK Size](https://img.shields.io/badge/APK-~190%20KB-0F766E?style=flat-square)](https://kege.060131.xyz/)
+[![License](https://img.shields.io/github/license/genhaoer66/kege-android?style=flat-square&color=475569)](LICENSE)
+[![Last Commit](https://img.shields.io/github/last-commit/genhaoer66/kege-android?style=flat-square&color=0284C7)](https://github.com/genhaoer66/kege-android/commits/main)
+[![Stars](https://img.shields.io/github/stars/genhaoer66/kege-android?style=flat-square&color=D97706)](https://github.com/genhaoer66/kege-android/stargazers)
+
 **专为陕西理工大学打造的轻量化个人课表、考场与成绩 Android 客户端。**  
 学号密码直连教务、只读不改写、纯净无广告，所有数据仅保存在手机本地。
 
