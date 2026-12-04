@@ -1,5 +1,6 @@
 package com.kege.snut;
 
+import android.content.Context;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
@@ -27,26 +28,68 @@ public final class DirectNativeBridge {
     private static final int MAX_REQUESTS = 16;
     private static final long MIN_REQUEST_INTERVAL_MS = 1500;
     private static final int BODY_LIMIT = 2 * 1024 * 1024;
+    private static final long AUTH_COOKIE_TTL_MS = 7L * 24 * 60 * 60 * 1000L;
+    private static final long EAMS_COOKIE_TTL_MS = 2L * 60 * 60 * 1000L;
     private final WebView web;
     private final String agent;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     // Even a domain-wide CAS cookie must never cross onto the HTTP origin.
-    private final CookieManager authCookies = new CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
-    private final CookieManager eamsCookies = new CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
+    private final DirectCookieJar authStore;
+    private final DirectCookieJar eamsStore;
+    private final CookieManager authCookies;
+    private final CookieManager eamsCookies;
     private int count;
     private boolean active;
+    private boolean persistSession;
     // Each server has its own cooldown, which persists across rounds.
     private long nextAuth;
     private long nextEams;
 
-    DirectNativeBridge(WebView web) {
+    DirectNativeBridge(Context context, WebView web) {
         CookieHandler.setDefault(null); // This isolated process uses only the two explicit jars below.
         this.web = web;
         this.agent = web.getSettings().getUserAgentString();
+        this.authStore = new DirectCookieJar(
+            "authserver.snut.edu.cn",
+            true,
+            AUTH_COOKIE_TTL_MS,
+            new DirectCookieVault(context, "kege_direct_auth_cookies", "kege.direct.auth.cookies.v1")
+        );
+        this.eamsStore = new DirectCookieJar(
+            "jwgl.snut.edu.cn",
+            false,
+            EAMS_COOKIE_TTL_MS,
+            new DirectCookieVault(context, "kege_direct_eams_cookies", "kege.direct.eams.cookies.v1")
+        );
+        this.authCookies = new CookieManager(authStore, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
+        this.eamsCookies = new CookieManager(eamsStore, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
+        boolean hasSaved = authStore.hasCookies() || eamsStore.hasCookies();
+        this.persistSession = hasSaved;
+        this.authStore.setPersistEnabled(hasSaved);
+        this.eamsStore.setPersistEnabled(hasSaved);
+        this.retainedEams = eamsStore.hasCookies();
     }
 
     @JavascriptInterface public String authBase() { return DirectPolicy.AUTH; }
     @JavascriptInterface public String eamsBase() { return DirectPolicy.EAMS; }
+
+    @JavascriptInterface public synchronized boolean hasSavedSession() {
+        return authStore.hasCookies() || eamsStore.hasCookies();
+    }
+
+    @JavascriptInterface public synchronized boolean hasAuthSession() {
+        return authStore.hasCookies();
+    }
+
+    @JavascriptInterface public synchronized boolean hasEamsSession() {
+        return retainedEams && eamsStore.hasCookies();
+    }
+
+    @JavascriptInterface public synchronized void setPersistSession(boolean persist) {
+        persistSession = persist;
+        authStore.setPersistEnabled(persist);
+        eamsStore.setPersistEnabled(persist);
+    }
 
     @JavascriptInterface public synchronized boolean beginRound() {
         if (active) return false;
@@ -56,12 +99,24 @@ public final class DirectNativeBridge {
         return true;
     }
 
+    @JavascriptInterface public synchronized boolean beginResumeRound() {
+        if (active || !(authStore.hasCookies() || eamsStore.hasCookies())) return false;
+        count = 0;
+        examRound = false;
+        gradeRound = false;
+        active = true;
+        return true;
+    }
+
     private boolean examRound;
     private boolean gradeRound;
     private boolean retainedEams;
 
     @JavascriptInterface public synchronized boolean beginExamRound() {
-        if (active || !retainedEams) return false;
+        if (active || !retainedEams || !eamsStore.hasCookies()) {
+            if (!eamsStore.hasCookies()) retainedEams = false;
+            return false;
+        }
         count = 0;
         examRound = true;
         active = true;
@@ -69,7 +124,10 @@ public final class DirectNativeBridge {
     }
 
     @JavascriptInterface public synchronized boolean beginGradeRound() {
-        if (active || !retainedEams) return false;
+        if (active || !retainedEams || !eamsStore.hasCookies()) {
+            if (!eamsStore.hasCookies()) retainedEams = false;
+            return false;
+        }
         count = 0;
         gradeRound = true;
         active = true;
@@ -77,7 +135,10 @@ public final class DirectNativeBridge {
     }
 
     @JavascriptInterface public synchronized boolean beginProfileRound() {
-        if (active || !retainedEams) return false;
+        if (active || !retainedEams || !eamsStore.hasCookies()) {
+            if (!eamsStore.hasCookies()) retainedEams = false;
+            return false;
+        }
         count = 0;
         active = true;
         return true;
@@ -85,8 +146,10 @@ public final class DirectNativeBridge {
 
     @JavascriptInterface public synchronized void finishRound() {
         if (!active) return;
-        authCookies.getCookieStore().removeAll();
-        retainedEams = true;
+        if (!persistSession) {
+            authStore.removeAll();
+        }
+        retainedEams = eamsStore.hasCookies();
         active = false;
         examRound = false;
         gradeRound = false;
@@ -97,12 +160,46 @@ public final class DirectNativeBridge {
         clearCookies();
     }
 
-    private void clearCookies() {
+    @JavascriptInterface public synchronized void clearEamsCookies() {
+        eamsStore.removeAll();
+        retainedEams = false;
+    }
+
+    @JavascriptInterface public synchronized void clearAuthCookies() {
+        authStore.removeAll();
+    }
+
+    @JavascriptInterface public synchronized boolean clearSession() {
+        active = false;
+        persistSession = false;
         retainedEams = false;
         examRound = false;
         gradeRound = false;
-        authCookies.getCookieStore().removeAll();
-        eamsCookies.getCookieStore().removeAll();
+        boolean clearedAuth = authStore.clearAllSafely();
+        boolean clearedEams = eamsStore.clearAllSafely();
+        return clearedAuth && clearedEams;
+    }
+
+    private void clearCookies() {
+        persistSession = false;
+        retainedEams = false;
+        examRound = false;
+        gradeRound = false;
+        authStore.setPersistEnabled(false);
+        eamsStore.setPersistEnabled(false);
+        authStore.removeAll();
+        eamsStore.removeAll();
+    }
+
+    private synchronized void abortActiveRound(Exception failure) {
+        active = false;
+        examRound = false;
+        gradeRound = false;
+        if (!persistSession || failure instanceof DirectPolicy.Rejection) {
+            clearCookies();
+        } else {
+            retainedEams = eamsStore.hasCookies();
+        }
     }
 
     @JavascriptInterface public void req(String id, String method, String url, String body,
@@ -112,7 +209,7 @@ public final class DirectNativeBridge {
             try {
                 result = send(method, url, body);
             } catch (Exception failure) {
-                endRound();
+                abortActiveRound(failure);
                 if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
                 result = new JSONObject(DirectFailure.describe(failure));
             }
@@ -136,13 +233,13 @@ public final class DirectNativeBridge {
         count++;
         CookieManager cookies = auth ? authCookies : eamsCookies;
         HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
+        int status = -1;
         try {
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
             connection.setRequestMethod(method);
-            connection.setRequestProperty("Connection", "close");
             connection.setRequestProperty("User-Agent", agent);
             connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
             DirectPolicy.applyGradeResultHeaders(connection, method, route);
@@ -170,7 +267,7 @@ public final class DirectNativeBridge {
             if (bytes != null) {
                 try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
             }
-            int status = connection.getResponseCode();
+            status = connection.getResponseCode();
             cookies.put(uri, connection.getHeaderFields());
             JSONObject headers = new JSONObject();
             headers.put("location", connection.getHeaderField("Location"));
@@ -179,9 +276,12 @@ public final class DirectNativeBridge {
                 .put("bodyBase64", Base64.encodeToString(read(connection, status), Base64.NO_WRAP));
         } finally {
             connection.disconnect();
-            long next = SystemClock.elapsedRealtime() + MIN_REQUEST_INTERVAL_MS;
-            if (auth) nextAuth = next;
-            else nextEams = next;
+            boolean ssoRedirect = !auth && "/eams/ssoLogin.action".equals(route) && (status == 301 || status == 302 || status == 303);
+            if (!ssoRedirect) {
+                long next = SystemClock.elapsedRealtime() + MIN_REQUEST_INTERVAL_MS;
+                if (auth) nextAuth = next;
+                else nextEams = next;
+            }
         }
     }
 

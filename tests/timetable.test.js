@@ -41,3 +41,28 @@ test("a week without regular lessons does not shift weeks or imply a calendar ev
   assert.deepEqual(result.courses[0].weeks, [1, 3]);
   assert.deepEqual(result.courses[0].units, [7]);
 });
+
+test("hardened TaskActivity parser handles parentheses, single quotes, literal teachers and non-contiguous units", function () {
+  const sample = [
+    "var unitCount = 10;",
+    "var teachers = [{id:1,name:'示例教师甲'}];",
+    "var activity = new TaskActivity(actTeacherId.join(','), actTeacherName.join(','),",
+    " 'c1', '大学英语(二)'+periodInfo+'(01)', '', '北一 201', '01100');",
+    "index = 0*unitCount+0;",
+    "index = 0*unitCount+1;",
+    "index = 0*unitCount+4;",
+    "index = 0*unitCount+5;",
+    "var activity2 = new TaskActivity('', '张老师, 李老师', 'c2', '高等数学(A)', '', '南二 102', '01000');",
+    "index = 1*unitCount+2;",
+    "index = 1*unitCount+3;",
+    "var activity3 = new TaskActivity('', '张老师, 李老师', 'c2', '高等数学(A)', '', '南二 102', '00100');",
+    "index = 1*unitCount+2;",
+    "index = 1*unitCount+3;"
+  ].join("\n");
+  const result = parseTimetable(sample);
+  assert.deepEqual(result.courses, [
+    {name: "大学英语(二)", teachers: "示例教师甲", room: "北一 201", day: 0, units: [0, 1], weeks: [1, 2]},
+    {name: "大学英语(二)", teachers: "示例教师甲", room: "北一 201", day: 0, units: [4, 5], weeks: [1, 2]},
+    {name: "高等数学(A)", teachers: "张老师、李老师", room: "南二 102", day: 1, units: [2, 3], weeks: [1, 2]},
+  ]);
+});

@@ -15,7 +15,7 @@
 
 ## 本机存储
 
-- 持久化凭据（仅网络原型）与 Cookie 使用 AES-GCM；密钥保存在 Android Keystore，密文存于应用私有 SharedPreferences。退出时删除密文和相应 key。
+- 持久化凭据（仅网络原型与 direct 勾选记住登录时）与 Cookie 使用 AES-GCM；密钥保存在 Android Keystore，密文存于应用私有 SharedPreferences。其中 direct 变体的认证 Cookie 与教务 Cookie 使用两套物理隔离的存储与密钥别名（认证 Cookie 仅限 HTTPS 认证主机且本地最长保留 7 天，教务 Cookie 仅限 `jwgl` 且本地最长保留 2 小时），Cookie 全程保留在 Java 原生层不暴露给 JS；退出登录、重新登录或取消记住登录时删除密文和相应 key。
 - 课表快照存于应用私有文件，**当前未加密**；退出会删除，但取得设备/进程控制权的攻击者仍可能读取快照。按 Android 应用沙箱保护，不应把这描述成端到端或静态加密。
 - Android manifest 设置 `allowBackup=false`。常规离线预览不声明权限；普通网络 mock 声明 `INTERNET` 和下述提醒相关权限；T-04 只声明 `INTERNET`，没有提醒权限或入口。没有位置、联系人或媒体权限。
 - T-04 专用包不注入凭据/快照存储，不保存账号或密码，Cookie 仅内存使用并在结束/失败路径清除；用户输入仅由本人操作。

@@ -1481,7 +1481,10 @@
     });
     $("account-controls").hidden = !window.KegeApi;
     $("relogin").hidden = !direct;
-    $("relogin").onclick = function () { if (window.KegeDirectSync) window.KegeDirectSync(); };
+    $("relogin").onclick = function () {
+      if (window.KegeDirectRelogin) window.KegeDirectRelogin();
+      else if (window.KegeDirectSync) window.KegeDirectSync();
+    };
     $("logout-button").onclick = function () {
       $("logout-error").hidden = true;
       $("logout-error").textContent = "";

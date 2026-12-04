@@ -130,23 +130,177 @@ class CourseTable(object):
 # 解析
 # ----------------------------------------------------------------------
 
-# 带换行的 activity 定义，参数顺序见模块文档
-_ACTIVITY_RE = re.compile(
-    r'actTeacherName\.join\(\',\'\),\s*'
-    r'"([^"]*)",\s*'                       # 组1：课程标识 "COURSE_CODE(SECTION)"
-    r'"([^"]*?)"\s*\+\s*periodInfo\s*\+\s*"([^"]*)",\s*'   # 组2：课程名 组3：课程代码
-    r'"([^"]*)",\s*'                       # 组4：周次参数（未使用）
-    r'"([^"]*)",\s*'                       # 组5：教室
-    r'"([01]+)"',                          # 组6：周次位图
-    re.S,
-)
-
 _TEACHERS_RE = re.compile(r'var\s+teachers\s*=\s*\[(.*?)\]\s*;', re.S)
-_TEACHER_NAME_RE = re.compile(r'name\s*:\s*"([^"]*)"')
-_INDEX_RE = re.compile(r'index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+)\s*;')
+_TEACHER_NAME_RE = re.compile(r'name\s*:\s*(?:"((?:\\.|[^"\\])*)"|\'((?:\\.|[^\'\\])*)\')', re.S)
+_INDEX_RE = re.compile(r'index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+)\s*;?')
 _UNIT_COUNT_RE = re.compile(r'\bvar\s+unitCount\s*=\s*([0-9]+)\s*;')
 _TASK_ACTIVITY_RE = re.compile(r'\bnew\s+TaskActivity\s*\(')
 MAX_TEACHING_UNITS = 10
+
+
+def _extract_task_activity_args(source, open_paren_end):
+    """按词法跟踪括号深度、引号与转义符切分 new TaskActivity(...) 的参数。"""
+    i = open_paren_end
+    paren_depth = 1
+    in_single = False
+    in_double = False
+    escaped = False
+    args = []
+    current = []
+    n = len(source)
+    while i < n and paren_depth > 0:
+        ch = source[i]
+        if escaped:
+            current.append(ch)
+            escaped = False
+        elif ch == "\\":
+            current.append(ch)
+            escaped = True
+        elif in_single:
+            current.append(ch)
+            if ch == "'":
+                in_single = False
+        elif in_double:
+            current.append(ch)
+            if ch == '"':
+                in_double = False
+        elif ch == "'":
+            in_single = True
+            current.append(ch)
+        elif ch == '"':
+            in_double = True
+            current.append(ch)
+        elif ch == "(":
+            paren_depth += 1
+            current.append(ch)
+        elif ch == ")":
+            paren_depth -= 1
+            if paren_depth == 0:
+                args.append("".join(current).strip())
+                return (args, i + 1) if len(args) >= 7 else None
+            current.append(ch)
+        elif ch == "," and paren_depth == 1:
+            args.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    return None
+
+
+def _unescape_quoted(quoted):
+    inner = quoted[1:-1]
+    out = []
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = inner[i + 1]
+            if nxt == "n":
+                out.append("\n")
+            elif nxt == "r":
+                out.append("\r")
+            elif nxt == "t":
+                out.append("\t")
+            else:
+                out.append(nxt)
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _split_plus_tokens(expr):
+    parts = []
+    in_single = False
+    in_double = False
+    escaped = False
+    current = []
+
+    def push_part():
+        t = "".join(current).strip()
+        if not t:
+            return
+        if (len(t) >= 2 and ((t[0] == '"' and t[-1] == '"') or (t[0] == "'" and t[-1] == "'"))):
+            parts.append(("string", _unescape_quoted(t)))
+        else:
+            parts.append(("ident", t))
+
+    for ch in expr:
+        if escaped:
+            current.append(ch)
+            escaped = False
+        elif ch == "\\":
+            current.append(ch)
+            escaped = True
+        elif in_single:
+            current.append(ch)
+            if ch == "'":
+                in_single = False
+        elif in_double:
+            current.append(ch)
+            if ch == '"':
+                in_double = False
+        elif ch == "'":
+            in_single = True
+            current.append(ch)
+        elif ch == '"':
+            in_double = True
+            current.append(ch)
+        elif ch == "+":
+            push_part()
+            current = []
+        else:
+            current.append(ch)
+    push_part()
+    return parts
+
+
+def _extract_course_name_and_code(expr):
+    tokens = _split_plus_tokens(expr)
+    ident_idx = next((idx for idx, (kind, _) in enumerate(tokens) if kind != "string"), -1)
+    head = tokens[:ident_idx] if ident_idx >= 0 else tokens
+    tail = tokens[ident_idx + 1:] if ident_idx >= 0 else []
+    name = "".join(val for kind, val in head if kind == "string").strip()
+    code = "".join(val for kind, val in tail if kind == "string").strip().strip("()")
+    return name, code
+
+
+def _extract_room_name(expr):
+    return "".join(val for kind, val in _split_plus_tokens(expr) if kind == "string").strip()
+
+
+def _extract_teachers(expr, block_teachers):
+    tokens = _split_plus_tokens(expr)
+    if tokens and all(kind == "string" for kind, _ in tokens):
+        raw = "".join(val for _, val in tokens)
+        return "、".join(part.strip() for part in re.split(r'[,，、]', raw) if part.strip())
+    return "、".join(block_teachers)
+
+
+def _extract_weeks(expr):
+    tokens = _split_plus_tokens(expr)
+    if len(tokens) != 1 or tokens[0][0] != "string":
+        return []
+    bits = tokens[0][1]
+    if not re.fullmatch(r'[01]+', bits):
+        return []
+    return [i for i, bit in enumerate(bits) if bit == "1" and i > 0]
+
+
+def _split_contiguous_runs(units):
+    ordered = sorted(set(units))
+    if not ordered:
+        return []
+    runs = [[ordered[0]]]
+    for u in ordered[1:]:
+        if u == runs[-1][-1] + 1:
+            runs[-1].append(u)
+        else:
+            runs.append([u])
+    return runs
 
 
 def _compress_ranges(numbers):
@@ -169,7 +323,7 @@ def parse_course_table(js):
     """解析课表接口返回的 JavaScript，返回 :class:`CourseTable`。
 
     解析策略：先以 ``var teachers =`` 为界把响应切成若干块，
-    每块对应一次排课，块内包含教师名单、TaskActivity 定义和落格语句。
+    块内按词法状态机切分 ``new TaskActivity(...)`` 参数并对应其后的落格语句。
     """
     unit_match = _UNIT_COUNT_RE.search(js)
     # Course parsing is limited to ten teaching units; routine schedule rows are not lesson units.
@@ -181,59 +335,65 @@ def parse_course_table(js):
     blocks = re.split(r'(?=var\s+teachers\s*=)', js)
 
     for block in blocks:
-        act_match = _ACTIVITY_RE.search(block)
-        if not act_match:
-            continue
-
-        course_id, name, code, _p4, room, week_bits = act_match.groups()
-        name = (name or "").strip()
-        if not name:
-            continue
-
         # 教师：从 var teachers = [{id:..,name:".."}] 中取
         teacher_names = []
         tm = _TEACHERS_RE.search(block)
         if tm:
-            teacher_names = [
-                n for n in _TEACHER_NAME_RE.findall(tm.group(1)) if n
-            ]
+            for d_val, s_val in _TEACHER_NAME_RE.findall(tm.group(1)):
+                raw_q = ('"%s"' % d_val) if d_val else ("'%s'" % s_val)
+                val = _unescape_quoted(raw_q)
+                if val:
+                    teacher_names.append(val)
 
-        # 周次位图 → 周次列表。
-        #
-        # ⚠️ 下标 i 直接就是**第 i 周**，不要写成 i+1！
-        # 实测依据：全部 28 条记录位图的第 0 位恒为 '0'，说明它只是占位符
-        # （不存在"第 0 周"）。早先按 i+1 解析会让所有课程整体偏移一周，
-        # 例如把「大学体育（五）」的 1-3 周错算成 2-4 周。
-        weeks = [i for i, bit in enumerate(week_bits) if bit == "1" and i > 0]
-        if not weeks:
-            continue
+        matches = list(_TASK_ACTIVITY_RE.finditer(block))
+        for idx, act_m in enumerate(matches):
+            parsed = _extract_task_activity_args(block, act_m.end())
+            if not parsed:
+                continue
+            args, end_idx = parsed
+            name, code = _extract_course_name_and_code(args[3])
+            if not name:
+                continue
 
-        # 落格位置：一个 activity 可能同时落在连续的多个节次上
-        cells = _INDEX_RE.findall(block)
-        if not cells:
-            logger.debug("存在未找到落格位置的排课，已跳过")
-            continue
+            # 周次位图 → 周次列表。
+            #
+            # ⚠️ 下标 i 直接就是**第 i 周**，不要写成 i+1！
+            weeks = _extract_weeks(args[6])
+            if not weeks:
+                continue
 
-        by_day = {}
-        for day_s, unit_s in cells:
-            unit = int(unit_s)
-            if 0 <= unit < unit_count:
-                by_day.setdefault(int(day_s), []).append(unit)
-        if not by_day:
-            continue
+            teachers_str = _extract_teachers(args[1], teacher_names)
+            room = _extract_room_name(args[5])
+            next_start = matches[idx + 1].start() if idx + 1 < len(matches) else len(block)
+            slot_chunk = block[end_idx:next_start]
 
-        for day, units in by_day.items():
-            table.add(
-                Activity(
-                    name=name,
-                    course_code=code.strip("()"),
-                    teachers="、".join(teacher_names),
-                    room=room.strip(),
-                    weeks=weeks,
-                    day=day,
-                    units=sorted(units),
-                )
-            )
+            # 落格位置：一个 activity 可能同时落在连续的多个节次上
+            cells = _INDEX_RE.findall(slot_chunk)
+            if not cells:
+                logger.debug("存在未找到落格位置的排课，已跳过")
+                continue
+
+            by_day = {}
+            for day_s, unit_s in cells:
+                unit = int(unit_s)
+                if 0 <= unit < unit_count:
+                    by_day.setdefault(int(day_s), []).append(unit)
+            if not by_day:
+                continue
+
+            for day, units in by_day.items():
+                for run in _split_contiguous_runs(units):
+                    table.add(
+                        Activity(
+                            name=name,
+                            course_code=code,
+                            teachers=teachers_str,
+                            room=room,
+                            weeks=list(weeks),
+                            day=day,
+                            units=run,
+                        )
+                    )
 
     _merge_activities(table)
     logger.info("解析完成：%d 条排课，每天 %d 节", len(table), unit_count)

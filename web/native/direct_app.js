@@ -17,7 +17,13 @@ const session = new KegeDirect.DirectSession({request: async (options) => {
   authBase: native.authBase(), eamsBase: native.eamsBase(),
   beginRound: () => native.beginRound(), endRound: () => native.endRound(),
   beginExamRound: () => native.beginExamRound(), beginGradeRound: () => native.beginGradeRound(),
-  beginProfileRound: () => native.beginProfileRound?.(), finishRound: () => native.finishRound()});
+  beginProfileRound: () => native.beginProfileRound?.(), finishRound: () => native.finishRound(),
+  beginResumeRound: typeof native.beginResumeRound === "function" ? () => native.beginResumeRound() : undefined,
+  hasAuthSession: typeof native.hasAuthSession === "function" ? () => native.hasAuthSession() : undefined,
+  hasEamsSession: typeof native.hasEamsSession === "function" ? () => native.hasEamsSession() : undefined,
+  clearEamsCookies: typeof native.clearEamsCookies === "function" ? () => native.clearEamsCookies() : undefined,
+  clearAuthCookies: typeof native.clearAuthCookies === "function" ? () => native.clearAuthCookies() : undefined,
+  setPersistSession: typeof native.setPersistSession === "function" ? (flag) => native.setPersistSession(flag) : undefined});
 const api = KegeDirect.createExamApi(session, storage);
 const gradeApi = KegeDirect.createGradeApi(session, storage);
 const node = (tag, className, text) => {
@@ -287,7 +293,7 @@ $("risk-toggle").onclick = () => {
   $("risk-toggle").setAttribute("aria-expanded", String(!details.hidden));
   $("risk-toggle").textContent = details.hidden ? "了解详情" : "收起详情";
 };
-if ($("profile-sync-btn")) $("profile-sync-btn").onclick = () => showLogin();
+if ($("profile-sync-btn")) $("profile-sync-btn").onclick = () => { void syncWithResume(); };
 $("refresh-captcha").onclick = () => prefetch(true);
 function showLogin() {
   if (busy) return;
@@ -312,8 +318,69 @@ function showLogin() {
   $("direct-title").focus();
   startBackgroundPrefetch();
 }
+async function completeTimetableAndFollowup(round, value, profile, {saveCreds = false, remember = false, username = "", password = ""} = {}) {
+  challengeRevealed = false;
+  backgroundPrefetch = null;
+  const saved = storage.saveSnapshot(JSON.stringify(value), value.updatedAt, value.semesterId);
+  const credentialsSaved = !saveCreds || !remember || storage.saveCredentials(username, password);
+  const cachedProfile = readCachedProfile();
+  const currentStudentId = (profile?.studentId || username || cachedProfile?.studentId || "").trim();
+  const reuseCachedProfile = hasCachedProfileFor(currentStudentId);
+  if (!reuseCachedProfile && profile && typeof storage.saveProfile === "function") {
+    storage.saveProfile(JSON.stringify(profile), profile.updatedAt || value.updatedAt);
+  }
+  renderProfileCard();
+  if (saveCreds) {
+    $("password").value = $("captcha").value = "";
+    $("direct-form").reset();
+  }
+  if (saved) {
+    hasCache = true;
+    $("settings-diagnostic-slot").append($("sync-diagnostic"));
+    const settings = KegeApi.handle("/api/settings", {selectedSemesterId: value.semesterId}, "POST");
+    moveProgress(true);
+    await window.KegeAppReload(settings.status === 200 ? undefined : value.semesterId);
+    syncScreenSecurity();
+    if (!$("app").hidden) $("course-entry").focus({preventScroll: true});
+  }
+  if (round.cancelled) return null;
+  status(!saved ? "已读取课表，但未能写入本机缓存。" : !credentialsSaved ? "课表已保存，但未能记住登录信息。" : "课表已同步，正在后台更新考试与成绩…");
+  return {saved, credentialsSaved, reuseCachedProfile};
+}
+async function syncWithResume() {
+  if (busy) return;
+  if (typeof native.hasSavedSession !== "function" || !native.hasSavedSession()) {
+    showLogin();
+    return;
+  }
+  await stopPrecache();
+  if (busy || session.active) return;
+  moveProgress(true);
+  const round = beginLogin("正在恢复登录并同步课表");
+  let followupArgs = null;
+  try {
+    const resumed = await session.resumeTimetable();
+    if (round.cancelled) return;
+    if (!resumed || !resumed.restored) {
+      finishLogin();
+      showLogin();
+      status("登录状态已过期，请重新登录。");
+      return;
+    }
+    followupArgs = await completeTimetableAndFollowup(round, resumed.snapshot, resumed.profile, {saveCreds: false});
+  } catch (reason) {
+    if (!round.cancelled) {
+      status(failureText(reason, reason instanceof KegeSession.SessionError ? reason.message : "同步或本机存储失败，未用异常响应覆盖缓存。"),
+        session.diagnostic());
+    }
+  } finally {
+    finishLogin();
+    if (followupArgs) void startPostLoginFollowup(followupArgs);
+  }
+}
 window.KegeNetworkLogin = {show: showLogin};
-window.KegeDirectSync = showLogin;
+window.KegeDirectSync = syncWithResume;
+window.KegeDirectRelogin = showLogin;
 window.KegeDirectViews = {
   exam: {enter() { refreshExamTerms(); examView.enter(); }, leave() { examView.leave(); }},
   grade: {enter() { refreshGradeTerms(); gradeView.enter(); }, leave() { gradeView.leave(); }}
@@ -375,9 +442,10 @@ $("direct-form").addEventListener("submit", async (event) => {
     return;
   }
   const round = beginLogin("正在验证登录");
-  let shouldPrecache = false;
+  let followupArgs = null;
   try {
     if (!remember && !storage.clearCredentials()) throw new Error();
+    session.setPersist?.(remember);
     const next = await session.start(username, password, $("captcha").value);
     if (round.cancelled) return;
     if (!next.snapshot) {
@@ -385,47 +453,9 @@ $("direct-form").addEventListener("submit", async (event) => {
       showPreparation(next);
       return;
     }
-    challengeRevealed = false;
-    backgroundPrefetch = null;
-    const value = next.snapshot;
-    const saved = storage.saveSnapshot(JSON.stringify(value), value.updatedAt, value.semesterId);
-    const credentialsSaved = !remember || storage.saveCredentials(username, password);
-    const currentStudentId = (next.profile?.studentId || username || "").trim();
-    const reuseCachedProfile = hasCachedProfileFor(currentStudentId);
-    if (!reuseCachedProfile && next.profile && typeof storage.saveProfile === "function") {
-      storage.saveProfile(JSON.stringify(next.profile), next.profile.updatedAt || value.updatedAt);
-    }
-    renderProfileCard();
-    $("password").value = $("captcha").value = "";
-    $("direct-form").reset();
-    if (saved) {
-      hasCache = true;
-      $("settings-diagnostic-slot").append($("sync-diagnostic"));
-      const settings = KegeApi.handle("/api/settings", {selectedSemesterId: value.semesterId}, "POST");
-      moveProgress(true);
-      await window.KegeAppReload(settings.status === 200 ? undefined : value.semesterId);
-      syncScreenSecurity();
-      if (!$("app").hidden) $("course-entry").focus({preventScroll: true});
-    }
-    // 已保存的课表直接展示；先抓最新考试和成绩，仅在缺少同账号学籍缓存时补抓学籍，完成后再后台缓存往期成绩。
-    if (round.cancelled) return;
-    progress(3, "正在同步最新考试和成绩");
-    const examOutcome = await syncExams("current");
-    if (round.cancelled) return;
-    const gradeOutcome = examOutcome !== "stop" ? await syncGrades("current") : "stop";
-    if (round.cancelled) return;
-    if (!reuseCachedProfile && gradeOutcome !== "stop" && typeof session.studentDetail === "function") {
-      try {
-        const detailed = await session.studentDetail();
-        if (round.cancelled) return;
-        if (detailed && typeof storage.saveProfile === "function") {
-          storage.saveProfile(JSON.stringify(detailed), detailed.updatedAt || new Date().toISOString());
-          renderProfileCard();
-        }
-      } catch (_) {}
-    }
-    shouldPrecache = examOutcome !== "stop" && gradeOutcome !== "stop";
-    status(!saved ? "已读取课表，但未能写入本机缓存。" : !credentialsSaved ? "课表已保存，但未能记住登录信息。" : "最新课表、考试和成绩已同步。");
+    followupArgs = await completeTimetableAndFollowup(round, next.snapshot, next.profile, {
+      saveCreds: true, remember, username, password
+    });
   } catch (reason) {
     challengeRevealed = Boolean(session.challenge);
     backgroundPrefetch = null;
@@ -435,7 +465,7 @@ $("direct-form").addEventListener("submit", async (event) => {
   } finally {
     finishLogin();
     if (session.challenge && challengeRevealed) $("captcha").focus();
-    if (shouldPrecache) void startPastGradePrecache();
+    if (followupArgs) void startPostLoginFollowup(followupArgs);
   }
 });
 function showSessionExpired(trigger) {
@@ -464,26 +494,57 @@ async function stopPrecache() {
   precacheTask.cancelled = true;
   try { await precacheTask.promise; } catch (_) {}
 }
-function startPastGradePrecache() {
+function startPostLoginFollowup({saved = true, credentialsSaved = true, reuseCachedProfile = true} = {}) {
   if (precacheTask || busy || !$("login").hidden) return null;
   const task = {cancelled: false, promise: null};
   precacheTask = task;
+  const aborted = () => task.cancelled || busy || !$("login").hidden;
   task.promise = (async () => {
     try {
-      await gradeApi.refreshTerms();
-      if (task.cancelled) return;
-      const terms = gradeApi.terms();
-      refreshGradeTerms(gradePicker.value);
-      for (const term of terms) {
-        if (task.cancelled || busy || !$("login").hidden) break;
-        const cached = await gradeApi.grades(term.id);
-        if (cached || gradeApi.isUnpublished(term.id)) continue;
-        await gradeApi.sync(term.id);
+      const examOutcome = await syncExams("current");
+      if (aborted() || examOutcome === "stop") return;
+      const gradeOutcome = await syncGrades("current");
+      if (aborted() || gradeOutcome === "stop") return;
+      if (!reuseCachedProfile && typeof session.studentDetail === "function") {
+        try {
+          const detailed = await session.studentDetail();
+          if (aborted()) return;
+          if (detailed && typeof storage.saveProfile === "function") {
+            storage.saveProfile(JSON.stringify(detailed), detailed.updatedAt || new Date().toISOString());
+            renderProfileCard();
+          }
+        } catch (_) {}
+      }
+      if (aborted()) return;
+      if (saved && credentialsSaved) status("最新课表、考试和成绩已同步。");
+      let historyDone = false;
+      if (typeof gradeApi.syncHistory === "function") {
+        try {
+          historyDone = Boolean(await gradeApi.syncHistory());
+          if (historyDone) {
+            refreshGradeTerms(gradePicker.value);
+            if (!$("grade-page").hidden) await gradeView.enter();
+          }
+        } catch (reason) {
+          if (stopsChain(reason)) return;
+        }
+      }
+      if (!historyDone && !aborted()) {
+        await gradeApi.refreshTerms();
+        if (aborted()) return;
+        const terms = gradeApi.terms();
         refreshGradeTerms(gradePicker.value);
-        if (!$("grade-page").hidden && gradePicker.value === term.id) await gradeView.enter();
+        for (const term of terms) {
+          if (aborted()) break;
+          const cached = await gradeApi.grades(term.id);
+          if (cached || gradeApi.isUnpublished(term.id)) continue;
+          await gradeApi.sync(term.id);
+          refreshGradeTerms(gradePicker.value);
+          if (!$("grade-page").hidden && gradePicker.value === term.id) await gradeView.enter();
+        }
       }
     } catch (_) {
-      // 后台补缓存遇到限流或会话过期静默中止，保留已成功写入的学期缓存。
+      // 后台补同步遇到限流或会话过期静默中止，保留已成功写入的本地缓存。
     } finally {
       if (precacheTask === task) precacheTask = null;
     }
@@ -514,7 +575,7 @@ async function runExamTerms(trigger) {
 $("exam-terms").onclick = function () { void runExamTerms(this); };
 // Shared by the manual button and the post-login chain. Returns "ok", "stop" (rate limit / expired
 // session: do not keep calling the school) or "failed" (the next step may still run).
-const stopsChain = (reason) => ["RATE_LIMITED", "AUTH_REQUIRED"].includes(reason?.code);
+const stopsChain = (reason) => ["RATE_LIMITED", "AUTH_REQUIRED", "SCHOOL_DB_ERROR"].includes(reason?.code);
 // 会话失效或未授权时，统一引导用户到设置页重新登录；其他失败保留原提示。
 const RELOGIN_HINT = "请到设置页面重新登录教务系统";
 const failureText = (reason, fallback) => reason?.code === "AUTH_REQUIRED" ? RELOGIN_HINT :
@@ -618,7 +679,9 @@ $("cancel").onclick = () => {
 };
 window.KegeDirectLogout = () => {
   if (busy) return {status: 409, body: {error: "请等待同步结束后再退出。"}};
+  if (precacheTask) precacheTask.cancelled = true;
   session.stop();
+  const clearedSession = typeof native.clearSession === "function" ? native.clearSession() : true;
   const clearedCredentials = storage.clearCredentials();
   gradeApi.reset();
   const clearedSnapshots = api.clear();
@@ -637,7 +700,7 @@ window.KegeDirectLogout = () => {
   renderProfileCard();
   status("已清除当前同步状态。");
   controls();
-  return clearedCredentials && clearedSnapshots ? {status: 200, body: {cleared: true}} :
+  return clearedCredentials && clearedSnapshots && clearedSession ? {status: 200, body: {cleared: true}} :
     {status: 500, body: {error: "部分本机数据未能清除，请重试。"}};
 };
 (function initUpdater() {

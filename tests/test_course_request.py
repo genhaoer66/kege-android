@@ -48,3 +48,32 @@ class CourseRequestTest(unittest.TestCase):
         with self.assertRaises(CourseError):
             fetch_course_table(client, "sample-term", "101")
         upstream.assert_called_once()
+
+    def test_hardened_task_activity_parser_matches_edge_cases(self):
+        from core_py.course import parse_course_table
+
+        sample = "\n".join([
+            "var unitCount = 10;",
+            "var teachers = [{id:1,name:'示例教师甲'}];",
+            "var activity = new TaskActivity(actTeacherId.join(','), actTeacherName.join(','),",
+            " 'c1', '大学英语(二)'+periodInfo+'(01)', '', '北一 201', '01100');",
+            "index = 0*unitCount+0;",
+            "index = 0*unitCount+1;",
+            "index = 0*unitCount+4;",
+            "index = 0*unitCount+5;",
+            "var activity2 = new TaskActivity('', '张老师, 李老师', 'c2', '高等数学(A)', '', '南二 102', '01000');",
+            "index = 1*unitCount+2;",
+            "index = 1*unitCount+3;",
+            "var activity3 = new TaskActivity('', '张老师, 李老师', 'c2', '高等数学(A)', '', '南二 102', '00100');",
+            "index = 1*unitCount+2;",
+            "index = 1*unitCount+3;",
+        ])
+        table = parse_course_table(sample)
+        self.assertEqual(
+            [(a.name, a.teachers, a.room, a.day, a.units, a.weeks) for a in table.activities],
+            [
+                ("大学英语(二)", "示例教师甲", "北一 201", 0, [0, 1], [1, 2]),
+                ("大学英语(二)", "示例教师甲", "北一 201", 0, [4, 5], [1, 2]),
+                ("高等数学(A)", "张老师、李老师", "南二 102", 1, [2, 3], [1, 2]),
+            ],
+        )

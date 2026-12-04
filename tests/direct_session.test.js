@@ -1393,6 +1393,7 @@ test("direct app reuses cached profile for same studentId and scopes FLAG_SECURE
   get("username").value = "190000000001";
   get("password").value = "secret";
   await listeners.get("direct-form:submit")({preventDefault() {}});
+  await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(detailCalls, 0);
   assert.equal(saveProfileCalls, 0);
   assert.equal(secureStates.at(-1), false);
@@ -1402,6 +1403,306 @@ test("direct app reuses cached profile for same studentId and scopes FLAG_SECURE
   get("username").value = "190000000002";
   get("password").value = "secret";
   await listeners.get("direct-form:submit")({preventDefault() {}});
+  await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(detailCalls, 1);
   assert.equal(JSON.parse(savedProfile).college, "新学院");
+});
+
+test("direct resumeTimetable supports EAMS cookie reuse, silent CAS SSO fallback, and full expiry", async () => {
+  const ssoSteps = flow().slice(2, 6);
+  // Level 1: direct EAMS reuse (3 requests)
+  {
+    let hasAuth = true, hasEams = true;
+    const {session, requests, rounds} = create([page, calendar, data], {
+      beginResumeRound() { rounds.push("resume"); return hasAuth || hasEams; },
+      finishRound() { rounds.push("retain"); },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      hasEamsSession: () => hasEams,
+      clearEamsCookies: () => { hasEams = false; rounds.push("clearEams"); },
+      clearAuthCookies: () => { hasAuth = false; rounds.push("clearAuth"); },
+    });
+    const res = await session.resumeTimetable();
+    assert.equal(res.restored, true);
+    assert.equal(res.restoredBy, "eams");
+    assert.equal(res.snapshot.semesterId, "3");
+    assert.equal(requests.length, 3);
+    assert.deepEqual(rounds, ["resume", "retain"]);
+    assert.equal(hasAuth, true);
+    assert.equal(hasEams, true);
+  }
+
+  // Level 2: EAMS expired (302), silent CAS SSO succeeds
+  {
+    let hasAuth = true, hasEams = true;
+    const {session, requests, rounds} = create([go(authBase + "/login"), ...ssoSteps, page, calendar, data], {
+      beginResumeRound() { rounds.push("resume"); return hasAuth || hasEams; },
+      finishRound() { rounds.push("retain"); hasEams = true; },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      hasEamsSession: () => hasEams,
+      clearEamsCookies: () => { hasEams = false; rounds.push("clearEams"); },
+      clearAuthCookies: () => { hasAuth = false; rounds.push("clearAuth"); },
+    });
+    const res = await session.resumeTimetable();
+    assert.equal(res.restored, true);
+    assert.equal(res.restoredBy, "sso");
+    assert.equal(res.snapshot.semesterId, "3");
+    assert.equal(requests.length, 8);
+    assert.equal(requests[1].method, "GET");
+    assert.equal(new URL(requests[1].url).pathname, "/authserver/login");
+    assert.deepEqual(rounds, ["resume", "clearEams", "retain"]);
+    assert.equal(hasAuth, true);
+    assert.equal(hasEams, true);
+  }
+
+  // Level 2 skip: hasEamsSession() === false skips EAMS probe and starts at silent SSO
+  {
+    let hasAuth = true, hasEams = false;
+    const {session, requests, rounds} = create([...ssoSteps, page, calendar, data], {
+      beginResumeRound() { rounds.push("resume"); return hasAuth || hasEams; },
+      finishRound() { rounds.push("retain"); hasEams = true; },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      hasEamsSession: () => hasEams,
+      clearEamsCookies: () => { hasEams = false; rounds.push("clearEams"); },
+      clearAuthCookies: () => { hasAuth = false; rounds.push("clearAuth"); },
+    });
+    const res = await session.resumeTimetable();
+    assert.equal(res.restored, true);
+    assert.equal(res.restoredBy, "sso");
+    assert.equal(requests.length, 7);
+    assert.equal(new URL(requests[0].url).pathname, "/authserver/login");
+    assert.deepEqual(rounds, ["resume", "retain"]);
+  }
+
+  // Level 3: both EAMS and CAS expired -> clears both jars and returns restored=false
+  {
+    let hasAuth = true, hasEams = true;
+    const {session, rounds} = create([go(authBase + "/login"), login(false)], {
+      beginResumeRound() { rounds.push("resume"); return hasAuth || hasEams; },
+      finishRound() { rounds.push("retain"); },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      hasEamsSession: () => hasEams,
+      clearEamsCookies: () => { hasEams = false; rounds.push("clearEams"); },
+      clearAuthCookies: () => { hasAuth = false; rounds.push("clearAuth"); },
+    });
+    const res = await session.resumeTimetable();
+    assert.deepEqual(res, {restored: false, reason: "expired"});
+    assert.deepEqual(rounds, ["resume", "clearEams", "clearAuth", "end"]);
+    assert.equal(hasAuth, false);
+    assert.equal(hasEams, false);
+  }
+
+  // Transient transport failure preserves persisted session
+  {
+    let hasAuth = true, hasEams = true;
+    const {session, rounds} = create([{status: 599, reason: "timeout_read"}], {
+      beginResumeRound() { rounds.push("resume"); return true; },
+      finishRound() { rounds.push("retain"); },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      hasEamsSession: () => hasEams,
+    });
+    await assert.rejects(session.resumeTimetable(), {code: "TRANSPORT"});
+    assert.deepEqual(rounds, ["resume", "retain"]);
+    assert.equal(hasAuth, true);
+    assert.equal(hasEams, true);
+  }
+});
+
+test("direct exams and grades perform one-shot silent SSO retry when auth cookie is valid", async () => {
+  const ssoSteps = flow().slice(2, 6);
+
+  // Case 1: EAMS cookie expired locally (beginExamRound false) -> silent SSO -> exams succeeds
+  {
+    let hasAuth = true, hasEams = false;
+    const {session, rounds} = create([...ssoSteps, currentExamPage, examTable, emptyExams], {
+      beginResumeRound() { rounds.push("resume"); return hasAuth; },
+      beginExamRound() { rounds.push("exam"); return hasEams; },
+      finishRound() { rounds.push("retain"); hasEams = true; },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      clearEamsCookies: () => { hasEams = false; rounds.push("clearEams"); },
+      clearAuthCookies: () => { hasAuth = false; rounds.push("clearAuth"); },
+    });
+    const exams = await session.exams();
+    assert.equal(exams.batches.length, 2);
+    assert.deepEqual(rounds, ["exam", "resume", "retain", "exam", "retain"]);
+  }
+
+  // Case 2: EAMS cookie rejected by server (302) -> preserves auth -> silent SSO -> exams succeeds
+  {
+    let hasAuth = true, hasEams = true;
+    const {session, rounds} = create([go(authBase + "/login"), ...ssoSteps, currentExamPage, examTable, emptyExams], {
+      beginResumeRound() { rounds.push("resume"); return hasAuth; },
+      beginExamRound() { rounds.push("exam"); return hasEams; },
+      finishRound() { rounds.push("retain"); hasEams = true; },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      clearEamsCookies: () => { hasEams = false; rounds.push("clearEams"); },
+      clearAuthCookies: () => { hasAuth = false; rounds.push("clearAuth"); },
+    });
+    const exams = await session.exams();
+    assert.equal(exams.batches.length, 2);
+    assert.deepEqual(rounds, ["exam", "clearEams", "retain", "resume", "retain", "exam", "retain"]);
+  }
+
+  // Case 3: Grades rejected by server and CAS also expired -> clears session & throws AUTH_REQUIRED once
+  {
+    let hasAuth = true, hasEams = true;
+    const {session, requests, rounds} = create([go(authBase + "/login"), login(false)], {
+      beginResumeRound() { rounds.push("resume"); return hasAuth; },
+      beginGradeRound() { rounds.push("grade"); return hasEams; },
+      finishRound() { rounds.push("retain"); hasEams = true; },
+      endRound() { rounds.push("end"); hasAuth = hasEams = false; },
+      hasAuthSession: () => hasAuth,
+      clearEamsCookies: () => { hasEams = false; rounds.push("clearEams"); },
+      clearAuthCookies: () => { hasAuth = false; rounds.push("clearAuth"); },
+    });
+    await assert.rejects(session.grades(), {code: "AUTH_REQUIRED"});
+    assert.equal(requests.length, 2);
+    assert.deepEqual(rounds, ["grade", "clearEams", "retain", "resume", "clearAuth", "end"]);
+    assert.equal(hasAuth, false);
+    assert.equal(hasEams, false);
+  }
+});
+
+test("direct app runs silent sync via resumeTimetable, handles expiry/relogin, and clears cookie session on logout", async () => {
+  const vm = require("node:vm");
+  const {SessionError: DirectSessionError} = require("../web/native/session.js");
+  const nodes = new Map();
+  const listeners = new Map();
+  const makeNode = (id) => ({
+    id, hidden: true, disabled: false, value: id.endsWith("-picker") ? "current" : "", checked: false,
+    textContent: "", focused: false, inert: false,
+    attrs: new Map(), labels: [{}], classList: {}, dataset: {},
+    addEventListener(type, fn) { listeners.set(`${id}:${type}`, fn); },
+    replaceChildren(...items) { this.children = items; }, append() {}, focus() { this.focused = true; },
+    click() {}, reset() { this.value = ""; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    removeAttribute(k) { this.attrs.delete(k); if (k === "src") delete this.src; },
+    hasAttribute(k) { return k === "src" ? typeof this.src === "string" : this.attrs.has(k); },
+  });
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode(id));
+    return nodes.get(id);
+  };
+  let savedSession = true;
+  let resumeResult = {restored: true, restoredBy: "eams", snapshot: {updatedAt: "2026-12-04T05:00:00Z", semesterId: "2026-1"}};
+  const events = [];
+  const fakeSession = {
+    active: false, challenge: null, prepared: {fetchedAt: Date.now()}, authResult: null, trace: [],
+    diagnostic: () => "",
+    setPersist(flag) { events.push(["setPersist", flag]); },
+    stop() { events.push("stop"); this.active = false; this.challenge = null; this.prepared = null; },
+    async prefetch() { events.push("prefetch"); return {}; },
+    async start() { events.push("start"); return {snapshot: {updatedAt: "2026-12-04T05:00:00Z", semesterId: "2026-1"}}; },
+    async resumeTimetable() { events.push("resumeTimetable"); return resumeResult; },
+  };
+  const hooks = {
+    KegeApi: {handle: () => ({status: 200})},
+    KegeAppReload: async () => { get("login").hidden = true; get("app").hidden = false; },
+    KegeSession: {SessionError: DirectSessionError},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/native/direct_app.js"), "utf8"), {
+    document: {getElementById: get, querySelector: () => null, documentElement: {contains: () => true}},
+    window: hooks,
+    setTimeout: () => 0,
+    Option: function (label, value) { Object.assign(this, {label, value}); },
+    NativeBridge: {
+      authBase: () => authBase, eamsBase: () => eamsBase,
+      beginRound: () => true, endRound() { events.push("endRound"); },
+      beginExamRound() {}, beginGradeRound() {}, finishRound() {},
+      hasSavedSession: () => savedSession,
+      clearSession: () => { events.push("clearSession"); savedSession = false; return true; },
+    },
+    NativeStorage: Object.assign(gradeStorage(), {
+      clearCredentials: () => true, loadCredentials: () => "", listSemesters: () => "[]",
+      saveSnapshot: () => true, saveCredentials: () => true,
+    }),
+    KegeDirect: {
+      DirectSession: function () { return fakeSession; },
+      createGradeApi: () => ({terms: () => [], async refreshTerms() {}, async grades() { return null; },
+        isUnpublished: () => false, reset() {}, async sync() {}, async syncWithFallback() { return {reason: null}; }}),
+      createExamApi: () => ({terms: () => [], exams: async () => null, clear: () => true, async sync() {}}),
+    },
+    KegeBridge: {createNativeRequest: () => async () => ({status: 200, body: ""})},
+    KegeExams: {createView: () => ({enter() {}, leave() {}})},
+    KegeGrades: {createView: () => ({enter() {}, leave() {}})},
+    KegeApi: hooks.KegeApi, KegeSession: hooks.KegeSession,
+  });
+
+  // 1. Silent sync unlocks UI immediately without showing #login, then finishes background exam/grade sync
+  get("login").hidden = true;
+  get("app").hidden = false;
+  await hooks.KegeDirectSync();
+  assert.ok(events.includes("resumeTimetable"));
+  assert.equal(events.includes("prefetch"), false);
+  assert.equal(get("login").hidden, true);
+  assert.equal(get("submit").disabled, false);
+  assert.equal(get("sync-status").textContent, "课表已同步，正在后台更新考试与成绩…");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(get("sync-status").textContent, "最新课表、考试和成绩已同步。");
+
+  // 2. Expired saved session falls back to #login with expired status
+  resumeResult = {restored: false, reason: "expired"};
+  await hooks.KegeDirectSync();
+  assert.equal(get("login").hidden, false);
+  assert.equal(get("sync-status").textContent, "登录状态已过期，请重新登录。");
+
+  // 3. Form submit passes remember flag to setPersist before start()
+  get("remember").checked = true;
+  get("username").value = "190000000001";
+  get("password").value = "secret";
+  await listeners.get("direct-form:submit")({preventDefault() {}});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(events.some((e) => Array.isArray(e) && e[0] === "setPersist" && e[1] === true));
+
+  // 4. Relogin forces login page & clears active session even if savedSession is true
+  savedSession = true;
+  events.length = 0;
+  hooks.KegeDirectRelogin();
+  assert.equal(get("login").hidden, false);
+  assert.ok(events.includes("stop"));
+
+  // 5. Logout calls clearSession()
+  events.length = 0;
+  assert.equal(hooks.KegeDirectLogout().status, 200);
+  assert.ok(events.includes("clearSession"));
+});
+
+test("direct detects ORA-00257 database error without clearing retained session", async () => {
+  const {session, rounds} = gradeRound(["<html><body>ORA-00257: archiver error</body></html>"]);
+  await assert.rejects(session.grades(), {code: "SCHOOL_DB_ERROR"});
+  assert.match(session.diagnostic(), /school_db_error/);
+  assert.deepEqual(rounds, ["retain"]);
+});
+
+test("direct historyGrades fetches all past terms in one request and syncHistory populates per-term storage", async () => {
+  const historyHtml = fs.readFileSync(path.join(__dirname, "../contract/fixtures/grades_synthetic.html"), "utf8");
+  const calendarPayload = '{yearDom:"y",termDom:"t",semesters:{y0:[{id:999,schoolYear:"2033-2034",name:"1"},{id:998,schoolYear:"2032-2033",name:"2"},{id:997,schoolYear:"2032-2033",name:"1"}]},yearIndex:"0",termIndex:"0",semesterId:"999"}';
+  const {session, requests, rounds} = create([gradeForm(), calendarPayload, historyHtml], {
+    beginGradeRound: () => true,
+    finishRound: () => rounds.push("retain"),
+  });
+  const saved = new Map();
+  const storage = {
+    saveGrades(json, _at, key) { saved.set(key, json); return true; },
+    loadGrades(key) { return saved.get(key) || ""; },
+    listGradeSemesters() { return "[]"; },
+  };
+  const api = createGradeApi(session, storage);
+  const ok = await api.syncHistory();
+  assert.equal(ok, true);
+  assert.equal(requests.length, 3);
+  assert.equal(new URL(requests[2].url).pathname, "/eams/teach/grade/course/person!historyCourseGrade.action");
+  assert.equal(new URL(requests[2].url).searchParams.get("projectType"), "MAJOR");
+  assert.deepEqual(rounds, ["retain"]);
+  assert.equal((await api.grades("998")).semesterLabel, "2032-2033 第 2 学期");
+  assert.equal((await api.grades("998")).rows.length, 3);
+  assert.equal((await api.grades("997")).semesterLabel, "2032-2033 第 1 学期");
+  assert.equal((await api.grades("997")).rows.length, 1);
+  assert.equal(saved.has("999"), false); // current term stays excluded from past terms list
 });

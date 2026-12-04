@@ -217,11 +217,15 @@ class DirectBuildTests(unittest.TestCase):
             r'long delay = \(auth \? nextAuth : nextEams\) - SystemClock\.elapsedRealtime\(\);\s*'
             r'if \(delay > 0\) Thread\.sleep\(delay\);',
         )
+        self.assertNotIn('"Connection", "close"', bridge)
         self.assertRegex(
             bridge,
             r'finally \{\s*connection\.disconnect\(\);\s*'
+            r'boolean ssoRedirect = !auth && "/eams/ssoLogin\.action"\.equals\(route\) && \(status == 301 \|\| status == 302 \|\| status == 303\);\s*'
+            r'if \(!ssoRedirect\) \{\s*'
             r'long next = SystemClock\.elapsedRealtime\(\) \+ MIN_REQUEST_INTERVAL_MS;\s*'
-            r'if \(auth\) nextAuth = next;\s*else nextEams = next;',
+            r'if \(auth\) nextAuth = next;\s*else nextEams = next;\s*'
+            r'\}',
         )
         # Neither timer is reset when a round starts or ends.
         self.assertEqual(re.findall(r"\b(nextAuth|nextEams)\s*=\s*([^;]+);", bridge),
@@ -272,6 +276,34 @@ class DirectBuildTests(unittest.TestCase):
             harness = ROOT / "tests/fixtures/DirectPolicyTest.java"
             subprocess.run([command("javac"), "--release", "8", "-d", directory, str(source), str(source.with_name("DirectFailure.java")), str(harness)], check=True)
             subprocess.run([command("java"), "-cp", directory, "com.kege.snut.DirectPolicyTest"], check=True)
+
+    def test_direct_cookie_jar_executes_without_network(self):
+        jdk = os.environ.get("JAVA_HOME")
+        suffix = ".exe" if os.name == "nt" else ""
+        def command(name):
+            return str(Path(jdk) / "bin" / (name + suffix)) if jdk else shutil.which(name)
+        if not all(tool and Path(tool).is_file() for tool in (command("java"), command("javac"))):
+            self.skipTest("JDK not available")
+        with tempfile.TemporaryDirectory() as directory:
+            source = ROOT / "android/direct_app/src/com/kege/snut/DirectCookieJar.java"
+            harness = ROOT / "tests/fixtures/DirectCookieJarTest.java"
+            subprocess.run([command("javac"), "--release", "8", "-d", directory, str(source), str(harness)], check=True)
+            subprocess.run([command("java"), "-cp", directory, "com.kege.snut.DirectCookieJarTest"], check=True)
+
+    def test_direct_bridge_cookie_jars_stay_physically_isolated(self):
+        bridge = (ROOT / "android/direct_app/src/com/kege/snut/DirectNativeBridge.java").read_text(encoding="utf-8")
+        for clause in (
+            'new DirectCookieJar(\n            "authserver.snut.edu.cn",\n            true,\n            AUTH_COOKIE_TTL_MS,\n            new DirectCookieVault(context, "kege_direct_auth_cookies", "kege.direct.auth.cookies.v1")',
+            'new DirectCookieJar(\n            "jwgl.snut.edu.cn",\n            false,\n            EAMS_COOKIE_TTL_MS,\n            new DirectCookieVault(context, "kege_direct_eams_cookies", "kege.direct.eams.cookies.v1")',
+            'new CookieManager(authStore, CookiePolicy.ACCEPT_ORIGINAL_SERVER)',
+            'new CookieManager(eamsStore, CookiePolicy.ACCEPT_ORIGINAL_SERVER)',
+            'clearSession()',
+            'beginResumeRound()',
+            'setPersistSession(boolean persist)',
+        ):
+            self.assertIn(clause, bridge)
+        self.assertNotIn("getCookie", bridge)
+        self.assertNotIn("Set-Cookie", bridge)
 
 
 if __name__ == "__main__":

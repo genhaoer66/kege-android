@@ -48,6 +48,7 @@ function parseExamBatches(html, selection = false) {
 
 const gradeEntry = "/teach/grade/course/person.action";
 const gradeResult = "/teach/grade/course/person!search.action";
+const gradeHistory = "/teach/grade/course/person!historyCourseGrade.action";
 const gradeFailures = new WeakMap();
 const gradeUnknown = (gradeKind = "grade_result_other") => {
   const reason = new SessionError("GRADE_PAGE", "无法识别成绩页面，保留本机缓存");
@@ -352,6 +353,19 @@ function createGradeApi(session, storage) {
     },
     isUnpublished(key) { return unpublished.has(key); },
     unpublishedReason(key) { return unpublished.get(key) || null; },
+    async syncHistory() {
+      if (typeof session.historyGrades !== "function") return false;
+      const res = await session.historyGrades();
+      if (!res || res.code === gradeNotPublished || res.code === gradeEvaluationRequired) return false;
+      if (Array.isArray(res.older)) remote = res.older;
+      if (!Array.isArray(res.termsData)) return false;
+      for (const entry of res.termsData) {
+        fresh.delete(entry.id);
+        unpublished.delete(entry.id);
+        storeGradeResult(entry.id, {updatedAt: res.updatedAt, rows: entry.rows, semesterLabel: entry.label});
+      }
+      return true;
+    },
     markCached() { fresh.clear(); },
     reset() { fresh.clear(); unpublished.clear(); remote = null; }
   };
@@ -562,7 +576,7 @@ function classifyAuth(raw, hadCaptcha) {
 }
 
 class DirectSession {
-  constructor({request, authBase, eamsBase, beginRound, endRound, finishRound = endRound, beginExamRound, beginGradeRound, beginProfileRound, crypto, month, now = Date.now}) {
+  constructor({request, authBase, eamsBase, beginRound, endRound, finishRound = endRound, beginExamRound, beginGradeRound, beginProfileRound, beginResumeRound, hasAuthSession, hasEamsSession, clearEamsCookies, clearAuthCookies, setPersistSession, crypto, month, now = Date.now}) {
     this.request = request;
     this.beginRound = beginRound;
     this.endRound = endRound;
@@ -570,6 +584,13 @@ class DirectSession {
     this.beginExamRound = beginExamRound;
     this.beginGradeRound = beginGradeRound;
     this.beginProfileRound = beginProfileRound;
+    this.beginResumeRound = beginResumeRound;
+    this.hasAuthSession = hasAuthSession;
+    this.hasEamsSession = hasEamsSession;
+    this.clearEamsCookies = clearEamsCookies;
+    this.clearAuthCookies = clearAuthCookies;
+    this.setPersistSession = setPersistSession;
+    this.persistRequested = false;
     this.homeProfile = null;
     this.auth = new URL(authBase);
     this.eams = new URL(eamsBase);
@@ -581,6 +602,13 @@ class DirectSession {
     this.trace = [];
     this.cachedProject = null;
     this.cachedTerms = {exam: null, grade: null};
+  }
+
+  setPersist(enabled) {
+    this.persistRequested = Boolean(enabled);
+    if (!this.persistRequested) {
+      this.setPersistSession?.(false);
+    }
   }
 
   stop(retain = false) {
@@ -600,7 +628,7 @@ class DirectSession {
   diagnostic(includeTrace = true) {
     const last = includeTrace ? this.trace[this.trace.length - 1] : null;
     if (!last) return "诊断：#0 — — — — — HTTP — other（无请求）";
-    const format = (row) => `#${row.sequence} ${/^(考试|成绩|切换学期|学期列表|项目值|往期切换|登录页预取|验证码预取)/.test(row.stage) ? row.stage + " " : ""}${row.method} ${row.host} ${row.path} HTTP ${row.status}`;
+    const format = (row) => `#${row.sequence} ${/^(考试|成绩|切换学期|学期列表|项目值|往期切换|登录页预取|验证码预取|静默认证|历年成绩)/.test(row.stage) ? row.stage + " " : ""}${row.method} ${row.host} ${row.path} HTTP ${row.status}`;
     const previous = this.trace.slice(0, -1);
     return [`诊断：#${last.sequence} ${last.stage} ${last.method} ${last.scheme} ${last.host} ${last.path} HTTP ${last.status} ${last.kind}${last.failureLabels || ""}`,
       ...(last.gradeResult && last.kind !== "other" ? [
@@ -635,7 +663,7 @@ class DirectSession {
     catch (reason) { row.kind = "transport"; throw reason; }
     finally { row.ms = Date.now() - startedAt; }
     if (Number.isInteger(response.status) && response.status >= 100 && response.status < 599) row.status = response.status;
-    if (stage === "成绩结果") {
+    if (stage === "成绩结果" || stage === "历年成绩") {
       row.gradeResult = {
         bytes: response.body instanceof Uint8Array ? response.body.byteLength :
           typeof response.body === "string" ? new TextEncoder().encode(response.body).byteLength : 0,
@@ -658,6 +686,10 @@ class DirectSession {
       row.gradeResult.tr = (checked.match(/<tr(?=[\s/>])/gi) || []).length;
       // Profile the untouched response: the parser later sees script-stripped text.
       row.gradeResult.profile = pageProfile(raw);
+    }
+    if (/ORA-00257/.test(checked)) {
+      row.kind = "school_db_error";
+      error("SCHOOL_DB_ERROR", "陕理工教务服务器数据库异常（ORA-00257），请待学校修复后再试");
     }
     if ([408, 420, 429].includes(response.status) || /过快点击/.test(checked)) {
       row.kind = "rate_limited";
@@ -792,6 +824,15 @@ class DirectSession {
       }
     }
     if (![301, 302, 303].includes(result.status)) error("AUTH_REJECTED", "学校未确认登录成功，已停止同步");
+    await this._completeSso(result, username);
+    this.credentials = null;
+    const snapshot = await this.timetable();
+    this.setPersistSession?.(Boolean(this.persistRequested));
+    this.stop(true);
+    return {snapshot, profile: this.homeProfile};
+  }
+
+  async _completeSso(result, username = null) {
     let url = this.target(result, this.loginUrl, "/ssoLogin.action", true);
     let hop = await this._request("SSO回调", "GET", url);
     if (!redirect(hop.status)) error("SSO_CHAIN", "学校登录跳转链不完整");
@@ -805,16 +846,119 @@ class DirectSession {
       error("SSO_HOME", "未识别教务首页，已停止同步");
     }
     const parsedHome = parseHomeProfile(hop.raw);
+    const fallbackId = username || this.homeProfile?.studentId || null;
     this.homeProfile = {
-      name: parsedHome?.name || null,
-      studentId: parsedHome?.studentId || username || null,
+      name: parsedHome?.name || this.homeProfile?.name || null,
+      studentId: parsedHome?.studentId || fallbackId,
       role: "学生",
       updatedAt: new Date().toISOString()
     };
-    this.credentials = null;
-    const snapshot = await this.timetable();
-    this.stop(true);
-    return {snapshot, profile: this.homeProfile};
+    return this.homeProfile;
+  }
+
+  _isLoginRedirectOrPage(response) {
+    const raw = stripInert(response.raw);
+    const blocked = !redirect(response.status) && this.blockedPage(raw);
+    return redirect(response.status) || blocked || [401, 403].includes(response.status) ||
+      /<form\b[^>]*\baction\s*=\s*["']?[^\s>"']*login|<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(raw);
+  }
+
+  async _silentSso() {
+    let result;
+    try {
+      result = await this._request("静默认证", "GET", this.loginUrl);
+    } catch (reason) {
+      if (reason?.code === "AUTH_REQUIRED") {
+        this.clearAuthCookies?.();
+        return false;
+      }
+      throw reason;
+    }
+    if ([301, 302, 303].includes(result.status)) {
+      await this._completeSso(result);
+      return true;
+    }
+    if (result.status === 200) {
+      this.clearAuthCookies?.();
+      return false;
+    }
+    error("AUTH_REJECTED", "学校未确认登录状态，请重新登录");
+  }
+
+  async resumeTimetable() {
+    if (this.loading || this.active) error("BUSY", "正在同步");
+    if (!this.beginResumeRound?.()) return {restored: false, reason: "no_session"};
+    this.trace = [];
+    this.authResult = null;
+    this.active = true;
+    this.count = 0;
+    let retain = true;
+    try {
+      const tryEams = this.hasEamsSession ? Boolean(this.hasEamsSession()) : true;
+      if (tryEams) {
+        try {
+          const response = await this._request("课表页", "GET", this.eams.href + "/courseTableForStd.action");
+          if (this._isLoginRedirectOrPage(response)) {
+            this.clearEamsCookies?.();
+          } else if (response.status !== 200) {
+            error("COURSE_PAGE", "教务页面未确认可读，已停止同步");
+          } else {
+            const snapshot = await this._timetableFromPage(response.raw);
+            return {restored: true, restoredBy: "eams", snapshot, profile: this.homeProfile};
+          }
+        } catch (reason) {
+          if (reason?.code === "AUTH_REQUIRED") {
+            this.clearEamsCookies?.();
+          } else {
+            throw reason;
+          }
+        }
+      }
+      if (this.hasAuthSession?.()) {
+        const ssoOk = await this._silentSso();
+        if (ssoOk) {
+          const snapshot = await this.timetable();
+          return {restored: true, restoredBy: "sso", snapshot, profile: this.homeProfile};
+        }
+      }
+      retain = false;
+      return {restored: false, reason: "expired"};
+    } finally {
+      this.stop(retain);
+    }
+  }
+
+  async restoreEamsViaSso() {
+    if (this.active) error("BUSY", "请先完成或取消本轮同步");
+    if (!this.hasAuthSession?.() || !this.beginResumeRound?.()) return false;
+    this.trace = [];
+    this.authResult = null;
+    this.active = true;
+    this.count = 0;
+    let retain = true;
+    try {
+      const ok = await this._silentSso();
+      if (!ok) retain = false;
+      return ok;
+    } catch (reason) {
+      if (reason?.code === "AUTH_REQUIRED" || reason?.code === "AUTH_REJECTED") {
+        retain = false;
+      }
+      throw reason;
+    } finally {
+      this.stop(retain);
+    }
+  }
+
+  async _withSsoRetry(runRound, expiredError) {
+    try {
+      return await runRound({preserveAuthOnExpired: Boolean(this.hasAuthSession?.())});
+    } catch (reason) {
+      if (reason?.code !== "AUTH_REQUIRED" || !this.hasAuthSession?.()) throw reason;
+      const restored = await this.restoreEamsViaSso();
+      if (!restored) throw expiredError();
+      return await runRound({preserveAuthOnExpired: false});
+    }
   }
 
   blockedPage(raw) {
@@ -886,6 +1030,10 @@ class DirectSession {
   examTerms() { return this.exams(null); }
 
   async exams(key = defaultGradeKey) {
+    return this._withSsoRetry((opts) => this._examsRound(key, opts), examExpired);
+  }
+
+  async _examsRound(key = defaultGradeKey, {preserveAuthOnExpired = false} = {}) {
     if (this.active) error("BUSY", "请先完成或取消本轮同步");
     this.trace = [];
     this.authResult = null;
@@ -929,7 +1077,12 @@ class DirectSession {
     } catch (reason) {
       const row = this.trace.at(-1);
       if (row && gradeFailures.has(reason)) row.kind = gradeFailures.get(reason);
-      retain = ["EXAM_PAGE", "EXAM_BATCH_LIMIT", "RATE_LIMITED", "GRADE_SEMESTERS", "PROJECT_VALUE", "SWITCH_MISMATCH"].includes(reason.code);
+      if (reason?.code === "AUTH_REQUIRED" && preserveAuthOnExpired) {
+        this.clearEamsCookies?.();
+        retain = true;
+      } else {
+        retain = ["EXAM_PAGE", "EXAM_BATCH_LIMIT", "RATE_LIMITED", "TRANSPORT", "SCHOOL_DB_ERROR", "GRADE_SEMESTERS", "PROJECT_VALUE", "SWITCH_MISMATCH"].includes(reason.code);
+      }
       throw reason;
     } finally { this.stop(retain); }
   }
@@ -940,8 +1093,7 @@ class DirectSession {
 
   gradesWithFallback() { return this.gradeRound(defaultGradeKey, {fallback: true}); }
 
-  async parseGradeResultPage(page, semester, term) {
-    const raw = await page("成绩结果", gradeResult + "?semesterId=" + semester + "&projectType=&_=" + Date.now());
+  _parseGradeResultHtml(raw) {
     let rows;
     try { rows = parseGradeTable(raw); }
     catch (reason) {
@@ -970,11 +1122,72 @@ class DirectSession {
       }
       gradeUnknown(gradeParseKinds.get(shortCode));
     }
+    return {rows};
+  }
+
+  async parseGradeResultPage(page, semester, term) {
+    const raw = await page("成绩结果", gradeResult + "?semesterId=" + semester + "&projectType=&_=" + Date.now());
+    const parsed = this._parseGradeResultHtml(raw);
+    if (parsed.code) return parsed;
+    const rows = parsed.rows;
     if (term && rows.some(row => row.semester !== gradeRowTerm(term.label))) semesterMismatch();
     return {updatedAt: new Date().toISOString(), rows, ...(term ? {semesterLabel: term.label} : {})};
   }
 
+  async historyGrades() {
+    return this._withSsoRetry((opts) => this._historyGradesRoundOnce(opts), gradeExpired);
+  }
+
+  async _historyGradesRoundOnce({preserveAuthOnExpired = false} = {}) {
+    if (this.active) error("BUSY", "请先完成或取消本轮同步");
+    this.trace = [];
+    this.authResult = null;
+    if (!this.beginGradeRound?.()) gradeExpired();
+    this.active = true;
+    this.count = 0;
+    let retain = true;
+    const page = (stage, path, mode = "result", body = null, unknown = gradeUnknown) =>
+      this.readRetainedPage(stage, path, gradeExpired, unknown, mode, body);
+    try {
+      const html = await page("成绩入口", gradeEntry, "entry");
+      const older = this.cachedTerms.grade || (this.cachedTerms.grade = await this.pastTerms(page, html, gradeEntry, false));
+      const raw = await page("历年成绩", gradeHistory + "?projectType=MAJOR&_=" + Date.now());
+      const parsed = this._parseGradeResultHtml(raw);
+      if (parsed.code) return {code: parsed.code, older: [...older]};
+      const byTerm = new Map();
+      for (const row of parsed.rows) {
+        if (!byTerm.has(row.semester)) byTerm.set(row.semester, []);
+        byTerm.get(row.semester).push(row);
+      }
+      const termsData = [];
+      for (const term of older) {
+        const termRows = byTerm.get(gradeRowTerm(term.label));
+        if (termRows?.length) {
+          termsData.push({id: term.id, label: term.label, rows: termRows});
+        }
+      }
+      return {older: [...older], termsData, updatedAt: new Date().toISOString()};
+    } catch (reason) {
+      const row = this.trace.at(-1);
+      if (row && row.kind !== "grade_result_blocked" && row.kind !== "rate_limited" && row.kind !== "school_db_error") {
+        row.kind = gradeFailures.get(reason) || ((row.stage === "成绩结果" || row.stage === "历年成绩") && reason.code === "AUTH_REQUIRED"
+          ? "grade_result_expired" : "grade_result_other");
+      }
+      if (reason?.code === "AUTH_REQUIRED" && preserveAuthOnExpired) {
+        this.clearEamsCookies?.();
+        retain = true;
+      } else {
+        retain = ["GRADE_PAGE", "GRADE_SEMESTERS", "PROJECT_VALUE", "SWITCH_MISMATCH", "RATE_LIMITED", "TRANSPORT", "SCHOOL_DB_ERROR"].includes(reason.code);
+      }
+      throw reason;
+    } finally { this.stop(retain); }
+  }
+
   async gradeRound(key, {fallback = false} = {}) {
+    return this._withSsoRetry((opts) => this._gradeRoundOnce(key, {fallback, ...opts}), gradeExpired);
+  }
+
+  async _gradeRoundOnce(key, {fallback = false, preserveAuthOnExpired = false} = {}) {
     if (this.active) error("BUSY", "请先完成或取消本轮同步");
     this.trace = [];
     this.authResult = null;
@@ -1019,17 +1232,26 @@ class DirectSession {
         label: latest.label, value: nextResult, older: [...older]};
     } catch (reason) {
       const row = this.trace.at(-1);
-      if (row && row.kind !== "grade_result_blocked" && row.kind !== "rate_limited") {
+      if (row && row.kind !== "grade_result_blocked" && row.kind !== "rate_limited" && row.kind !== "school_db_error") {
         row.kind = gradeFailures.get(reason) || (row.stage === "成绩结果" && reason.code === "AUTH_REQUIRED"
           ? "grade_result_expired" : "grade_result_other");
       }
-      retain = ["GRADE_PAGE", "GRADE_SEMESTERS", "PROJECT_VALUE", "SWITCH_MISMATCH", "RATE_LIMITED"].includes(reason.code);
+      if (reason?.code === "AUTH_REQUIRED" && preserveAuthOnExpired) {
+        this.clearEamsCookies?.();
+        retain = true;
+      } else {
+        retain = ["GRADE_PAGE", "GRADE_SEMESTERS", "PROJECT_VALUE", "SWITCH_MISMATCH", "RATE_LIMITED", "TRANSPORT", "SCHOOL_DB_ERROR"].includes(reason.code);
+      }
       throw reason;
     } finally { this.stop(retain); }
   }
 
   async timetable() {
     const page = await this.read("课表页", "GET", "/courseTableForStd.action");
+    return this._timetableFromPage(page);
+  }
+
+  async _timetableFromPage(page) {
     const ids = /addInput\s*\(\s*form\s*,\s*["']ids["']\s*,\s*["'](\d+)["']\s*\)/.exec(page)?.[1];
     if (!ids) error("COURSE_PAGE", "未识别教务课表页，未更新课表");
     const month = this.month();
@@ -1051,14 +1273,22 @@ class DirectSession {
     return {...data, demo: false, semesterId: term.id, semesterLabel: term.label, updatedAt: new Date().toISOString(), stale: false};
   }
 
-  async studentDetail() {
+  async studentDetail(_retried = false) {
     if (this.active) error("BUSY", "请先完成或取消本轮同步");
     this.trace = [];
     this.authResult = null;
-    if (!this.beginProfileRound?.()) return this.homeProfile || null;
+    if (!this.beginProfileRound?.()) {
+      if (!_retried && this.hasAuthSession?.()) {
+        try {
+          if (await this.restoreEamsViaSso()) return await this.studentDetail(true);
+        } catch (_) {}
+      }
+      return this.homeProfile || null;
+    }
     this.active = true;
     this.count = 0;
     let retain = true;
+    let needsSsoRetry = false;
     try {
       const html = await this.readRetainedPage("学籍信息", "/stdDetail.action", examExpired,
         () => error("PROFILE_PAGE", "未识别学籍页面"), "entry");
@@ -1067,11 +1297,21 @@ class DirectSession {
       this.homeProfile = merged;
       return merged;
     } catch (reason) {
-      retain = reason?.code !== "AUTH_REQUIRED";
-      return this.homeProfile || null;
+      if (!_retried && reason?.code === "AUTH_REQUIRED" && this.hasAuthSession?.()) {
+        this.clearEamsCookies?.();
+        retain = true;
+        needsSsoRetry = true;
+      } else {
+        retain = reason?.code !== "AUTH_REQUIRED";
+      }
+      if (!needsSsoRetry) return this.homeProfile || null;
     } finally {
       this.stop(retain);
     }
+    try {
+      if (await this.restoreEamsViaSso()) return await this.studentDetail(true);
+    } catch (_) {}
+    return this.homeProfile || null;
   }
 }
 if (typeof module !== "undefined") module.exports = {DirectSession, createExamApi, parseExamBatches, createGradeApi, parseGradeSemester, parseGradeTerms, parseProjectValue};

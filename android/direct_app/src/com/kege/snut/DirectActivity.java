@@ -42,7 +42,7 @@ public final class DirectActivity extends Activity {
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setBlockNetworkLoads(true);
-        bridge = new DirectNativeBridge(web);
+        bridge = new DirectNativeBridge(this, web);
         bundles = new WebBundleManager(this);
         updater = new DirectUpdater(this, web, bundles);
         web.addJavascriptInterface(bridge, "NativeBridge");

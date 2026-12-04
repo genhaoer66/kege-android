@@ -18,6 +18,7 @@ final class DirectPolicy {
 
     static final String GRADE_ENTRY = "/eams/teach/grade/course/person.action";
     static final String GRADE_RESULT = "/eams/teach/grade/course/person!search.action";
+    static final String GRADE_HISTORY = "/eams/teach/grade/course/person!historyCourseGrade.action";
 
     static final String STD_DETAIL = "/eams/stdDetail.action";
 
@@ -26,7 +27,7 @@ final class DirectPolicy {
     static boolean permitsRound(String method, String route, String body, boolean examRound, boolean gradeRound) {
         if (examRound && gradeRound) return false;
         boolean exam = EXAM_ENTRY.equals(route) || EXAM_BATCH.equals(route);
-        boolean grade = GRADE_ENTRY.equals(route) || GRADE_RESULT.equals(route);
+        boolean grade = GRADE_ENTRY.equals(route) || GRADE_RESULT.equals(route) || GRADE_HISTORY.equals(route);
         if ("POST".equals(method) && DATA_QUERY.equals(route)) {
             boolean timetable = !body.startsWith("entityId=") && !body.contains("&value=") && !body.startsWith("value=");
             return timetable != (examRound || gradeRound);
@@ -38,7 +39,7 @@ final class DirectPolicy {
 
     // Call after validation, with the validated route and no JS-supplied headers.
     static void applyGradeResultHeaders(HttpURLConnection connection, String method, String route) {
-        if (("GET".equals(method) && GRADE_RESULT.equals(route)) ||
+        if (("GET".equals(method) && (GRADE_RESULT.equals(route) || GRADE_HISTORY.equals(route))) ||
             ("POST".equals(method) && GRADE_ENTRY.equals(route))) {
             connection.setRequestProperty("X-Requested-With", "XMLHttpRequest");
             connection.setRequestProperty("Referer", "http://jwgl.snut.edu.cn/eams/teach/grade/course/person.action");
@@ -108,13 +109,15 @@ final class DirectPolicy {
             require(Rule.exam_query, query == null || query.isEmpty() || query.matches("examBatch\\.id=[0-9]{1,10}(&_=[0-9]+)?"));
         } else if (eams && path.equals(GRADE_RESULT)) {
             require(Rule.grade_query, query != null && query.matches("semesterId=[0-9]{1,10}&projectType=(&_=[0-9]+)?"));
+        } else if (eams && path.equals(GRADE_HISTORY)) {
+            require(Rule.grade_query, query != null && query.matches("projectType=MAJOR(&_=[0-9]+)?"));
         } else {
             require(Rule.unexpected_query, query == null);
         }
         if ("GET".equals(method)) {
             require(Rule.method_or_route, body.isEmpty() && (auth ? path.equals("/authserver/login") || path.equals("/authserver/getCaptcha.htl") :
                 path.equals("/eams/ssoLogin.action") || path.equals("/eams/homeExt.action") || path.equals("/eams/courseTableForStd.action") ||
-                path.equals(STD_DETAIL) || path.equals(EXAM_ENTRY) || path.equals(EXAM_BATCH) || path.equals(GRADE_ENTRY) || path.equals(GRADE_RESULT)));
+                path.equals(STD_DETAIL) || path.equals(EXAM_ENTRY) || path.equals(EXAM_BATCH) || path.equals(GRADE_ENTRY) || path.equals(GRADE_RESULT) || path.equals(GRADE_HISTORY)));
             return path;
         }
         require(Rule.method_or_route, "POST".equals(method));

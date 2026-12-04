@@ -244,10 +244,19 @@ public class DirectPolicyTest {
         equal(DirectPolicy.permitsRound("POST", "/eams/courseTableForStd!courseTable.action", "", false, true), false);
         check(false, "POST", result + query, "x=1");
         String history = result.replace("!search", "!historyCourseGrade");
-        for (String method : new String[]{"GET", "POST"}) {
-            check(false, method, history, "");
-            check(false, method, history + "?projectType=MAJOR", "");
-        }
+        check(true, "GET", history + "?projectType=MAJOR", "");
+        check(true, "GET", history + ";s=fixture?projectType=MAJOR&_=1700000000000", "");
+        headers("GET", DirectPolicy.validate("GET", new URI(history + "?projectType=MAJOR"), ""), true);
+        headers("POST", DirectPolicy.GRADE_HISTORY, false);
+        equal(DirectPolicy.permitsRound("GET", DirectPolicy.GRADE_HISTORY, "", false, true), true);
+        equal(DirectPolicy.permitsRound("GET", DirectPolicy.GRADE_HISTORY, "", false, false), false);
+        equal(DirectPolicy.permitsRound("GET", DirectPolicy.GRADE_HISTORY, "", true, false), false);
+        check(false, "GET", history, "");
+        check(false, "GET", history + "?projectType=OTHER", "");
+        check(false, "GET", history + "?projectType=MAJOR&extra=1", "");
+        check(false, "GET", history.replace("http:", "https:") + "?projectType=MAJOR", "");
+        check(false, "POST", history, "");
+        check(false, "POST", history + "?projectType=MAJOR", "");
         check(false, "GET", result.replace("!search", "!other") + query, "");
     }
 }
