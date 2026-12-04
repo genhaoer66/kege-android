@@ -1095,6 +1095,7 @@
       }
       $("campus-select").value = result.body.campus;
       $("campus-select").disabled = false;
+      if (typeof window.KegeSyncPickers === "function") window.KegeSyncPickers();
       readSemesterStart(select.disabled ? currentSemesterKey() : select.value);
     }).catch(function (error) {
       if (request !== state.settingsRequest) return;
@@ -1111,6 +1112,7 @@
     function fill(value) {
       input.value = state.semesterStartBaseline = value || "";
       input.disabled = save.disabled = false;
+      if (typeof window.KegeSyncPickers === "function") window.KegeSyncPickers();
     }
     if (key === currentSemesterKey()) { fill(state.data.semester_start); return; }
     if (!direct) { fill((state.settings.semesterStarts || {})[key]); return; }
@@ -1270,17 +1272,22 @@
     var customDialog = $("custom-course-dialog");
     window.closeCourseDetails = function () {
       if (closeMenu(true)) return true;
+      var pickerDialog = $("kege-picker-dialog");
+      if (pickerDialog && pickerDialog.open) { pickerDialog.close(); return true; }
       if ($("timetable-settings").open) { $("timetable-settings").close(); return true; }
       if (customDialog && customDialog.open) { customDialog.close(); return true; }
       if (direct && !$("login").hidden && !$("login-back").hidden && !$("login-back").disabled) { $("login-back").click(); return true; }
       var notice = $("notice-dialog");
       if (notice && !notice.hidden) { $("notice-confirm").click(); return true; }
+      var expired = $("session-expired-dialog");
+      if (expired && !expired.hidden) { $("expired-close").click(); return true; }
       if (!$("logout-dialog").hidden) {
         $("logout-dialog").hidden = true; $("app").inert = false;
         if (state.logoutTrigger) state.logoutTrigger.focus();
         return true;
       }
       if ($("sheet").hidden) {
+        if (state.section === "settings" && resetSettingsSubpage(true)) return true;
         if (state.section === "exam" && examView.closeEditor && examView.closeEditor(true)) return true;
         return showSection("course", true);
       }
@@ -1332,6 +1339,7 @@
         opt.value = String(i);
         select.appendChild(opt);
       }
+      if (typeof window.KegeSyncPickers === "function") window.KegeSyncPickers();
     }
     function readDraftFromForm() {
       var start = Number($("custom-course-start").value), end = Number($("custom-course-end").value);
@@ -1384,6 +1392,7 @@
       $("custom-course-error").hidden = true;
       $("custom-course-error").textContent = "";
       checkCustomConflict();
+      if (typeof window.KegeSyncPickers === "function") window.KegeSyncPickers();
       customDialog.showModal();
       $("custom-course-name").focus();
     }
@@ -1630,6 +1639,302 @@
       }
     });
     window.addEventListener("resize", function () { if (state.data) renderTabs(); });
+    initCustomPickers();
+  }
+  function initCustomPickers() {
+    if (typeof document.createElement !== "function" || !document.body) return;
+    var dialog = $("kege-picker-dialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "kege-picker-dialog";
+      dialog.className = "kege-picker-dialog";
+      dialog.setAttribute("aria-labelledby", "kege-picker-title");
+      var head = node("div", "kege-picker-head");
+      var titleEl = node("h3", null, "请选择");
+      titleEl.id = "kege-picker-title";
+      var closeBtn = node("button", "kege-picker-close", "×");
+      closeBtn.type = "button";
+      closeBtn.id = "kege-picker-close";
+      closeBtn.setAttribute("aria-label", "关闭选择框");
+      head.appendChild(titleEl);
+      head.appendChild(closeBtn);
+      var bodyEl = node("div", "kege-picker-body");
+      bodyEl.id = "kege-picker-body";
+      var footerEl = node("div", "kege-picker-footer");
+      footerEl.id = "kege-picker-footer";
+      footerEl.hidden = true;
+      dialog.appendChild(head);
+      dialog.appendChild(bodyEl);
+      dialog.appendChild(footerEl);
+      document.body.appendChild(dialog);
+      closeBtn.addEventListener("click", function () { dialog.close(); });
+      dialog.addEventListener("click", function (event) {
+        if (event.target === dialog) dialog.close();
+      });
+    }
+    var activeTrigger = null;
+    dialog.addEventListener("close", function () {
+      var target = activeTrigger;
+      activeTrigger = null;
+      if (target && document.documentElement.contains(target) && !target.closest("[hidden]") && !target.disabled) {
+        target.focus();
+      }
+    });
+    var syncCallbacks = [];
+    function syncAllPickers() {
+      syncCallbacks.forEach(function (fn) { fn(); });
+    }
+    window.KegeSyncPickers = syncAllPickers;
+
+    function fieldLabel(el, fallback) {
+      var lbl = el.id ? document.querySelector('label[for="' + el.id + '"]') : null;
+      return (lbl && lbl.textContent.trim()) || el.getAttribute("aria-label") || fallback;
+    }
+
+    function openSelectDialog(selectEl, trigger, titleText, syncFn) {
+      if (selectEl.disabled || !selectEl.options.length) return;
+      activeTrigger = trigger;
+      $("kege-picker-title").textContent = titleText;
+      var bodyEl = $("kege-picker-body");
+      var footerEl = $("kege-picker-footer");
+      bodyEl.textContent = "";
+      footerEl.textContent = "";
+      footerEl.hidden = true;
+      var list = node("div", "kege-picker-options");
+      list.setAttribute("role", "listbox");
+      list.setAttribute("aria-label", titleText);
+      var selectedBtn = null;
+      Array.prototype.forEach.call(selectEl.options, function (opt) {
+        if (opt.hidden) return;
+        var item = node("button", "kege-picker-option");
+        item.type = "button";
+        item.setAttribute("role", "option");
+        var isSelected = opt.value === selectEl.value;
+        item.setAttribute("aria-selected", isSelected ? "true" : "false");
+        item.disabled = Boolean(opt.disabled);
+        var textSpan = node("span", "kege-picker-option-text", opt.textContent);
+        item.appendChild(textSpan);
+        if (isSelected) {
+          item.appendChild(node("span", "kege-picker-check", "✓"));
+          selectedBtn = item;
+        }
+        item.addEventListener("click", function () {
+          if (selectEl.value !== opt.value) {
+            selectEl.value = opt.value;
+            selectEl.dispatchEvent(new Event("change", {bubbles: true}));
+          }
+          syncFn();
+          dialog.close();
+        });
+        list.appendChild(item);
+      });
+      bodyEl.appendChild(list);
+      dialog.showModal();
+      (selectedBtn || list.firstChild || $("kege-picker-close")).focus();
+    }
+
+    ["semester-select", "campus-select", "grade-picker", "exam-picker", "exam-batch",
+      "custom-course-day", "custom-course-start", "custom-course-end", "grade-term"].forEach(function (id) {
+      var selectEl = $(id);
+      if (!selectEl || !selectEl.parentNode || selectEl.dataset.kegeEnhanced) return;
+      selectEl.dataset.kegeEnhanced = "1";
+      var wrap = document.createElement("div");
+      wrap.className = "kege-picker-wrap";
+      selectEl.parentNode.insertBefore(wrap, selectEl);
+      wrap.appendChild(selectEl);
+      selectEl.classList.add("kege-picker-native");
+      selectEl.tabIndex = -1;
+      selectEl.setAttribute("aria-hidden", "true");
+      var trigger = node("button", "kege-picker-trigger");
+      trigger.type = "button";
+      trigger.setAttribute("aria-haspopup", "listbox");
+      var labelSpan = node("span", "kege-picker-label");
+      var caretSpan = node("span", "kege-picker-caret", "▾");
+      caretSpan.setAttribute("aria-hidden", "true");
+      trigger.appendChild(labelSpan);
+      trigger.appendChild(caretSpan);
+      wrap.appendChild(trigger);
+      var titleText = fieldLabel(selectEl, "请选择");
+      trigger.setAttribute("aria-label", titleText);
+      function syncSelect() {
+        var opt = (selectEl.selectedOptions && selectEl.selectedOptions[0]) || selectEl.options[selectEl.selectedIndex] || null;
+        labelSpan.textContent = opt ? opt.textContent : "暂无选项";
+        trigger.disabled = Boolean(selectEl.disabled) || !selectEl.options.length;
+        trigger.hidden = Boolean(selectEl.hidden);
+        wrap.hidden = Boolean(selectEl.hidden);
+      }
+      syncCallbacks.push(syncSelect);
+      syncSelect();
+      trigger.addEventListener("click", function () {
+        openSelectDialog(selectEl, trigger, titleText, syncSelect);
+      });
+      selectEl.addEventListener("change", syncSelect);
+      if (typeof MutationObserver === "function") {
+        new MutationObserver(syncSelect).observe(selectEl, {
+          childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden"]
+        });
+      }
+    });
+
+    var dateInput = $("semester-start");
+    if (dateInput && dateInput.parentNode && !dateInput.dataset.kegeEnhanced) {
+      dateInput.dataset.kegeEnhanced = "1";
+      var dateWrap = document.createElement("div");
+      dateWrap.className = "kege-picker-wrap";
+      dateInput.parentNode.insertBefore(dateWrap, dateInput);
+      dateWrap.appendChild(dateInput);
+      dateInput.classList.add("kege-picker-native");
+      dateInput.tabIndex = -1;
+      dateInput.setAttribute("aria-hidden", "true");
+      var dateTrigger = node("button", "kege-picker-trigger kege-date-trigger");
+      dateTrigger.type = "button";
+      dateTrigger.setAttribute("aria-haspopup", "dialog");
+      var dateLabelSpan = node("span", "kege-picker-label");
+      var calIcon = icon("calendar");
+      dateTrigger.appendChild(dateLabelSpan);
+      dateTrigger.appendChild(calIcon);
+      dateWrap.appendChild(dateTrigger);
+      var dateTitle = fieldLabel(dateInput, "学期起始日");
+      dateTrigger.setAttribute("aria-label", dateTitle);
+
+      function formatDateLabel(val) {
+        var m = typeof val === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+        if (!m) return "未设置（点击选择周一）";
+        var d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+        var wd = WEEKDAYS[(d.getUTCDay() + 6) % 7];
+        return val + "（周" + wd + "）";
+      }
+      function syncDate() {
+        dateLabelSpan.textContent = formatDateLabel(dateInput.value);
+        dateTrigger.disabled = Boolean(dateInput.disabled);
+        dateTrigger.hidden = Boolean(dateInput.hidden);
+        dateWrap.hidden = Boolean(dateInput.hidden);
+      }
+      syncCallbacks.push(syncDate);
+      syncDate();
+      dateInput.addEventListener("change", syncDate);
+      dateInput.addEventListener("input", syncDate);
+      if (typeof MutationObserver === "function") {
+        new MutationObserver(syncDate).observe(dateInput, {
+          attributes: true, attributeFilter: ["disabled", "hidden", "value"]
+        });
+      }
+
+      function pad2(n) { return n < 10 ? "0" + n : String(n); }
+      function isoFromYmd(y, m, d) { return y + "-" + pad2(m + 1) + "-" + pad2(d); }
+
+      function openDateDialog() {
+        if (dateInput.disabled) return;
+        activeTrigger = dateTrigger;
+        $("kege-picker-title").textContent = dateTitle;
+        var bodyEl = $("kege-picker-body");
+        var footerEl = $("kege-picker-footer");
+        bodyEl.textContent = "";
+        footerEl.textContent = "";
+        footerEl.hidden = false;
+
+        var now = todayDate();
+        var nowY = direct ? now.getUTCFullYear() : now.getFullYear();
+        var nowM = direct ? now.getUTCMonth() : now.getMonth();
+        var nowD = direct ? now.getUTCDate() : now.getDate();
+        var nowUtc = new Date(Date.UTC(nowY, nowM, nowD));
+        var nowOffset = (nowUtc.getUTCDay() + 6) % 7;
+        nowUtc.setUTCDate(nowUtc.getUTCDate() - nowOffset);
+        var todayMondayIso = isoFromYmd(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate());
+
+        var parsed = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateInput.value || "");
+        var viewYear = parsed ? Number(parsed[1]) : nowY;
+        var viewMonth = parsed ? Number(parsed[2]) - 1 : nowM;
+
+        var nav = node("div", "kege-cal-nav");
+        var prevBtn = node("button", "kege-cal-arrow", "‹");
+        prevBtn.type = "button";
+        prevBtn.setAttribute("aria-label", "上个月");
+        var monthTitle = node("span", "kege-cal-month");
+        var nextBtn = node("button", "kege-cal-arrow", "›");
+        nextBtn.type = "button";
+        nextBtn.setAttribute("aria-label", "下个月");
+        nav.appendChild(prevBtn);
+        nav.appendChild(monthTitle);
+        nav.appendChild(nextBtn);
+
+        var weekdaysRow = node("div", "kege-cal-weekdays");
+        ["一", "二", "三", "四", "五", "六", "日"].forEach(function (w) {
+          weekdaysRow.appendChild(node("span", null, w));
+        });
+        var grid = node("div", "kege-cal-grid");
+        var hint = node("p", "kege-cal-hint", "仅可选择周一作为第 1 周起始日");
+        bodyEl.appendChild(nav);
+        bodyEl.appendChild(weekdaysRow);
+        bodyEl.appendChild(grid);
+        bodyEl.appendChild(hint);
+
+        function renderCal() {
+          monthTitle.textContent = viewYear + " 年 " + (viewMonth + 1) + " 月";
+          grid.textContent = "";
+          var firstDay = new Date(Date.UTC(viewYear, viewMonth, 1));
+          var leading = (firstDay.getUTCDay() + 6) % 7;
+          var daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+          for (var i = 0; i < leading; i++) {
+            grid.appendChild(node("span", "kege-cal-empty"));
+          }
+          for (var d = 1; d <= daysInMonth; d++) {
+            (function (dayNum) {
+              var col = (leading + dayNum - 1) % 7;
+              var isMonday = col === 0;
+              var iso = isoFromYmd(viewYear, viewMonth, dayNum);
+              var cell = node("button", "kege-cal-day", String(dayNum));
+              cell.type = "button";
+              cell.disabled = !isMonday;
+              if (iso === dateInput.value) cell.setAttribute("aria-selected", "true");
+              if (iso === todayMondayIso) cell.classList.add("is-today-week");
+              cell.setAttribute("aria-label", iso + (isMonday ? " 周一" : ""));
+              if (isMonday) {
+                cell.addEventListener("click", function () {
+                  if (dateInput.value !== iso) {
+                    dateInput.value = iso;
+                    dateInput.dispatchEvent(new Event("change", {bubbles: true}));
+                  }
+                  syncDate();
+                  dialog.close();
+                });
+              }
+              grid.appendChild(cell);
+            })(d);
+          }
+        }
+        prevBtn.addEventListener("click", function () {
+          viewMonth--;
+          if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+          renderCal();
+        });
+        nextBtn.addEventListener("click", function () {
+          viewMonth++;
+          if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+          renderCal();
+        });
+        renderCal();
+
+        var clearBtn = node("button", "secondary", "清空");
+        clearBtn.type = "button";
+        clearBtn.addEventListener("click", function () {
+          if (dateInput.value !== "") {
+            dateInput.value = "";
+            dateInput.dispatchEvent(new Event("change", {bubbles: true}));
+          }
+          syncDate();
+          dialog.close();
+        });
+        var cancelBtn = node("button", "secondary", "取消");
+        cancelBtn.type = "button";
+        cancelBtn.addEventListener("click", function () { dialog.close(); });
+        footerEl.appendChild(clearBtn);
+        footerEl.appendChild(cancelBtn);
+        dialog.showModal();
+        (grid.querySelector('[aria-selected="true"]') || grid.querySelector(".kege-cal-day:not(:disabled)") || $("kege-picker-close")).focus();
+      }
+      dateTrigger.addEventListener("click", openDateDialog);
+    }
   }
   if (direct) {
     examView = window.KegeDirectViews.exam;

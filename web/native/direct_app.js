@@ -23,7 +23,11 @@ const session = new KegeDirect.DirectSession({request: async (options) => {
   hasEamsSession: typeof native.hasEamsSession === "function" ? () => native.hasEamsSession() : undefined,
   clearEamsCookies: typeof native.clearEamsCookies === "function" ? () => native.clearEamsCookies() : undefined,
   clearAuthCookies: typeof native.clearAuthCookies === "function" ? () => native.clearAuthCookies() : undefined,
-  setPersistSession: typeof native.setPersistSession === "function" ? (flag) => native.setPersistSession(flag) : undefined});
+  setPersistSession: typeof native.setPersistSession === "function" ? (flag) => native.setPersistSession(flag) : undefined,
+  cachedSemesters: () => {
+    try { return JSON.parse(storage.listSemesters?.() || "[]"); }
+    catch (_) { return []; }
+  }});
 const api = KegeDirect.createExamApi(session, storage);
 const gradeApi = KegeDirect.createGradeApi(session, storage);
 const node = (tag, className, text) => {
@@ -38,6 +42,7 @@ function refreshExamTerms(selected = examPicker.value) {
   examPicker.replaceChildren(new Option("学校默认学期", "current"),
     ...terms.map(({id, label}) => new Option(label, id)));
   if (terms.some(({id}) => id === selected)) examPicker.value = selected;
+  globalThis.KegeSyncPickers?.();
 }
 const examStatus = (message, diagnostic = "") => {
   $("exam-round-status").textContent = [message, diagnostic].filter(Boolean).join(" ");
@@ -46,10 +51,15 @@ const examView = KegeExams.createView($, node, () => api.exams(examPicker.value)
 const gradePicker = $("grade-picker");
 const gradeView = KegeGrades.createView($, node, () => gradeApi.grades(gradePicker.value), {direct: true});
 function refreshGradeTerms(selected = gradePicker.value) {
-  const terms = gradeApi.terms();
-  gradePicker.replaceChildren(new Option("学校默认学期", "current"),
-    ...terms.map(({id, label}) => new Option(label, id)));
-  if (terms.some(({id}) => id === selected)) gradePicker.value = selected;
+  const terms = typeof gradeApi.populatedTerms === "function" ? gradeApi.populatedTerms() : gradeApi.terms();
+  const hasCurrent = typeof gradeApi.hasCurrentGrades === "function" ? gradeApi.hasCurrentGrades() : true;
+  const options = [];
+  if (hasCurrent || !terms.length) options.push(new Option("学校默认学期", "current"));
+  for (const {id, label} of terms) options.push(new Option(label, id));
+  gradePicker.replaceChildren(...options);
+  if (options.some((opt) => opt.value === selected)) gradePicker.value = selected;
+  else if (options.length) gradePicker.value = options[0].value;
+  globalThis.KegeSyncPickers?.();
 }
 const gradeStatus = (message, diagnostic = "") => {
   $("grade-round-status").textContent = message;
@@ -224,6 +234,7 @@ function controls() {
   $("cancel").hidden = !loginRound || loginRound.cancelled;
   $("direct-form").setAttribute("aria-busy", String(busy && !$("login").hidden));
   if (!pending) $("captcha-image").removeAttribute("src");
+  globalThis.KegeSyncPickers?.();
 }
 function showPreparation(next, refresh = false) {
   $("captcha").value = "";
@@ -619,11 +630,16 @@ async function runGradeTerms(trigger) {
   controls();
   gradeStatus("正在获取往期学期…");
   try {
-    await gradeApi.refreshTerms();
+    let syncedHistory = false;
+    if (typeof gradeApi.syncHistory === "function") {
+      syncedHistory = Boolean(await gradeApi.syncHistory());
+    }
+    if (!syncedHistory) await gradeApi.refreshTerms();
     refreshGradeTerms();
     await gradeView.enter();
+    const listCount = (typeof gradeApi.populatedTerms === "function" ? gradeApi.populatedTerms() : gradeApi.terms()).length;
     gradeStatus(gradeApi.isUnpublished(gradePicker.value) ? unpublishedMessage() :
-      gradeApi.terms().length ? "请选择往期学期同步，也可查看本机已缓存学期。" : "学校未列出更早学期。");
+      listCount ? "请选择有成绩的学期查看，或同步当前学期。" : "暂无包含成绩的往期学期。");
   } catch (reason) {
     gradeStatus(failureText(reason, reason instanceof KegeSession.SessionError ? reason.message : "无法获取往期学期，已保留本机已有的内容。"), session.diagnostic());
     if (reason?.code === "AUTH_REQUIRED") showSessionExpired(trigger);
@@ -647,7 +663,10 @@ async function syncGrades(value, trigger = null) {
     } else if (result.reason) {
       refreshGradeTerms(result.shown === "current" ? "current" : result.shown);
       gradeStatus(unpublishedMessage(), session.diagnostic());
-    } else gradeStatus("成绩已同步并保存到本机。");
+    } else {
+      refreshGradeTerms(gradePicker.value);
+      gradeStatus("成绩已同步并保存到本机。");
+    }
     return "ok";
   } catch (reason) {
     if (loginRound?.cancelled) { gradeStatus("本轮同步已取消。"); return "stop"; }

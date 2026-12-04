@@ -1682,7 +1682,7 @@ test("direct detects ORA-00257 database error without clearing retained session"
 
 test("direct historyGrades fetches all past terms in one request and syncHistory populates per-term storage", async () => {
   const historyHtml = fs.readFileSync(path.join(__dirname, "../contract/fixtures/grades_synthetic.html"), "utf8");
-  const calendarPayload = '{yearDom:"y",termDom:"t",semesters:{y0:[{id:999,schoolYear:"2033-2034",name:"1"},{id:998,schoolYear:"2032-2033",name:"2"},{id:997,schoolYear:"2032-2033",name:"1"}]},yearIndex:"0",termIndex:"0",semesterId:"999"}';
+  const calendarPayload = '{yearDom:"y",termDom:"t",semesters:{y0:[{id:999,schoolYear:"2033-2034",name:"1"},{id:998,schoolYear:"2032-2033",name:"2"},{id:997,schoolYear:"2032-2033",name:"1"},{id:996,schoolYear:"2031-2032",name:"2"}]},yearIndex:"0",termIndex:"0",semesterId:"999"}';
   const {session, requests, rounds} = create([gradeForm(), calendarPayload, historyHtml], {
     beginGradeRound: () => true,
     finishRound: () => rounds.push("retain"),
@@ -1691,7 +1691,7 @@ test("direct historyGrades fetches all past terms in one request and syncHistory
   const storage = {
     saveGrades(json, _at, key) { saved.set(key, json); return true; },
     loadGrades(key) { return saved.get(key) || ""; },
-    listGradeSemesters() { return "[]"; },
+    listGradeSemesters() { return JSON.stringify([...saved].map(([id, json]) => ({id, label: JSON.parse(json).semesterLabel}))); },
   };
   const api = createGradeApi(session, storage);
   const ok = await api.syncHistory();
@@ -1700,9 +1700,86 @@ test("direct historyGrades fetches all past terms in one request and syncHistory
   assert.equal(new URL(requests[2].url).pathname, "/eams/teach/grade/course/person!historyCourseGrade.action");
   assert.equal(new URL(requests[2].url).searchParams.get("projectType"), "MAJOR");
   assert.deepEqual(rounds, ["retain"]);
+  assert.deepEqual(api.terms().map(t => t.id), ["998", "997"]);
+  assert.deepEqual(api.populatedTerms().map(t => t.id), ["998", "997"]);
+  assert.equal(api.hasCurrentGrades(), false);
   assert.equal((await api.grades("998")).semesterLabel, "2032-2033 第 2 学期");
   assert.equal((await api.grades("998")).rows.length, 3);
   assert.equal((await api.grades("997")).semesterLabel, "2032-2033 第 1 学期");
   assert.equal((await api.grades("997")).rows.length, 1);
   assert.equal(saved.has("999"), false); // current term stays excluded from past terms list
+  assert.equal(saved.has("996"), false); // empty past term stays excluded
+});
+
+test("direct populatedTerms excludes empty cached terms and fallback empty older terms", async () => {
+  const {session} = gradeRound([defaultTermPage, evaluationGate,
+    fixtureCalendar, projectFixture, switchPage("101"), emptyGradeTable]);
+  const storage = perTermGradeStorage();
+  storage.saved.set("122", JSON.stringify({
+    updatedAt: new Date(0).toISOString(),
+    rows: [],
+    semesterLabel: "2097-2098 第 2 学期",
+  }));
+  const api = createGradeApi(session, storage);
+  const res = await api.syncWithFallback();
+  assert.equal(res.fellBack, true);
+  assert.equal(api.hasCurrentGrades(), false);
+  assert.deepEqual(api.populatedTerms(), []);
+  storage.saved.set("101", JSON.stringify({
+    updatedAt: new Date().toISOString(),
+    rows: gradeFixtureRows.map(r => ({...r, semester: "2098-2099 1"})),
+    semesterLabel: "2098-2099 第 1 学期",
+  }));
+  const reopened = createGradeApi({}, storage);
+  assert.equal(reopened.hasCurrentGrades(), false);
+  assert.deepEqual(reopened.populatedTerms(), [{id: "101", label: "2098-2099 第 1 学期"}]);
+});
+
+test("direct smart semester reuse skips dataQuery.action when cached semester matches current date", async () => {
+  const pageWithCal = 'addInput(form,"ids","42"); <script>jQuery("#semesterBar9Semester").semesterCalendar({empty:"true",value:"222"});</script>';
+  const pageWithInput = 'addInput(form,"ids","42"); <input type="hidden" name="semester.id" value="222"><input id="semesterBar9Semester">';
+  for (const html of [pageWithCal, pageWithInput]) {
+    const {session, requests} = create([html, data], {
+      beginResumeRound: () => true,
+      hasEamsSession: () => true,
+      finishRound: () => {},
+      month: () => 12,
+      year: () => 2026,
+      cachedSemesters: () => [{id: "222", label: "2026-2027 · 第 1 学期"}],
+    });
+    const res = await session.resumeTimetable();
+    assert.equal(res.restored, true);
+    assert.equal(res.restoredBy, "eams");
+    assert.equal(res.snapshot.semesterId, "222");
+    assert.equal(res.snapshot.semesterLabel, "2026-2027 · 第 1 学期");
+    assert.deepEqual(requests.map(({method, url}) => [method, new URL(url).pathname]), [
+      ["GET", "/eams/courseTableForStd.action"],
+      ["POST", "/eams/courseTableForStd!courseTable.action"],
+    ]);
+  }
+});
+
+test("direct smart semester reuse falls back to dataQuery.action when cached term is stale or missing", async () => {
+  const pageWithCal = 'addInput(form,"ids","42"); <input id="semesterBar9Semester"><script>jQuery("#semesterBar9Semester").semesterCalendar({empty:"true",value:"222"});</script>';
+  for (const cached of [
+    [{id: "222", label: "2025-2026 · 第 2 学期"}],
+    [{id: "999", label: "2026-2027 · 第 1 学期"}],
+  ]) {
+    const {session, requests} = create([pageWithCal, calendar, data], {
+      beginResumeRound: () => true,
+      hasEamsSession: () => true,
+      finishRound: () => {},
+      month: () => 11,
+      year: () => 2098,
+      cachedSemesters: () => cached,
+    });
+    const res = await session.resumeTimetable();
+    assert.equal(res.restored, true);
+    assert.equal(res.snapshot.semesterId, "3");
+    assert.deepEqual(requests.map(({method, url}) => [method, new URL(url).pathname]), [
+      ["GET", "/eams/courseTableForStd.action"],
+      ["POST", "/eams/dataQuery.action"],
+      ["POST", "/eams/courseTableForStd!courseTable.action"],
+    ]);
+  }
 });

@@ -3,7 +3,7 @@
 **专为陕西理工大学打造的轻量化个人课表、考场与成绩 Android 客户端。**  
 学号密码直连教务、只读不改写、纯净无广告，所有数据仅保存在手机本地。
 
-🔗 **应用官网与下载**：[`https://kege.060131.xyz/`](https://kege.060131.xyz/) · 📦 **最新版发布**：[`v1.3.2 Releases`](https://github.com/genhaoer66/kege-android/releases/tag/v1.3.2)
+🔗 **应用官网与下载**：[`https://kege.060131.xyz/`](https://kege.060131.xyz/) · 📦 **最新版发布**：[`v1.3.4 Releases`](https://github.com/genhaoer66/kege-android/releases/tag/v1.3.4)
 
 ---
 
@@ -19,7 +19,7 @@
 
 ## 📲 安装与升级
 
-- **首次安装**：前往 [**应用官网**](https://kege.060131.xyz/) 或 [**GitHub Releases**](https://github.com/genhaoer66/kege-android/releases/tag/v1.3.2) 下载 `kege-v1.3.2.apk`（支持 Android 10 / API 29 及以上）。
+- **首次安装**：前往 [**应用官网**](https://kege.060131.xyz/) 或 [**GitHub Releases**](https://github.com/genhaoer66/kege-android/releases/tag/v1.3.4) 下载 `kege-v1.3.4.apk`（支持 Android 10 / API 29 及以上）。
 - **版本升级**：已安装 `v1.1+` 的用户，直接在 App 内进入 **「我的 → 关于与隐私 → 检查更新」**（旧版在「设置 → 关于与隐私」）即可一键校验并原位升级，本地课表、成绩与配置均完整保留。
 
 > 登录时应用会在后台静默预取验证码，不发送账号密码；由于学校限流，每台主机保持安全请求间隔，遇到限流提示会自动停止保护账号。

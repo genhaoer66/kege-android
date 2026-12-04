@@ -230,6 +230,10 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 #pane-today, #pane-week { min-width:0; animation:panel-in 160ms cubic-bezier(.2,0,0,1); }
 .date-line { font-size:var(--fs-small); line-height:18px; color:var(--text-2); font-family:var(--font-num); border-inline-start:2px solid var(--accent); padding-inline-start:8px; }
 #today-title { font-size:var(--fs-display); line-height:34px; margin-top:6px; letter-spacing:-.01em; }
+.today-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.today-head-copy { min-width:0; flex:1; }
+.today-sync-btn { flex:none; margin-top:0; height:40px; min-height:40px; padding:0 12px; gap:6px; background:var(--surface); color:var(--text-2); font-size:var(--fs-small); font-weight:600; white-space:nowrap; box-shadow:var(--shadow-card); }
+.today-sync-btn .icon { width:15px; height:15px; color:var(--accent); }
 
 .day-strip { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; margin-top:12px; }
 .day-pill { min-width:0; min-height:56px; padding:6px 2px; border-radius:var(--r-md); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; color:var(--text-2); border:1px solid transparent; transition:background-color 140ms ease; }
@@ -524,6 +528,41 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 #timetable-settings, #custom-course-dialog { width:min(calc(100% - 32px),480px); padding:20px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); }
 #timetable-settings::backdrop, #custom-course-dialog::backdrop { background:var(--scrim); }
 #custom-course-dialog { max-height:90dvh; overflow-y:auto; }
+.kege-picker-wrap { position:relative; width:100%; min-width:0; }
+.kege-picker-native { position:absolute!important; inset:0; width:100%; height:100%; opacity:0!important; pointer-events:none!important; margin:0!important; }
+.kege-picker-trigger { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:var(--tap); padding:0 12px; border:1px solid var(--border); border-radius:var(--r-md); background:var(--surface); color:var(--text); font:inherit; text-align:start; }
+.kege-picker-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kege-picker-caret { flex:none; color:var(--text-3); font-size:12px; line-height:1; }
+.kege-date-trigger .kege-picker-label { font-family:var(--font-num); }
+.kege-date-trigger .icon { flex:none; width:16px; height:16px; color:var(--text-3); }
+.settings-panel .kege-picker-wrap { margin-top:6px; }
+.direct-picker-row .kege-picker-wrap { flex:1; min-width:0; }
+.direct-tools .kege-picker-trigger { font-size:var(--fs-small); }
+.kege-picker-dialog { width:min(calc(100% - 32px),380px); max-height:82dvh; margin:auto; padding:16px 16px 14px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:var(--r-lg); box-shadow:var(--shadow-sheet); }
+.kege-picker-dialog::backdrop { background:var(--scrim); }
+.kege-picker-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.kege-picker-head h3 { font-size:var(--fs-h3); line-height:24px; }
+.kege-picker-close { width:36px; height:36px; min-width:36px; min-height:36px; font-size:22px; line-height:1; color:var(--text-2); }
+.kege-picker-body { overflow-y:auto; max-height:60dvh; }
+.kege-picker-options { display:flex; flex-direction:column; gap:4px; }
+.kege-picker-option { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:44px; padding:8px 12px; border:1px solid transparent; border-radius:var(--r-sm); text-align:start; font-size:var(--fs-body); color:var(--text); }
+.kege-picker-option[aria-selected="true"] { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); font-weight:700; }
+.kege-picker-option-text { min-width:0; overflow-wrap:anywhere; }
+.kege-picker-check { flex:none; font-weight:700; }
+.kege-cal-nav { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.kege-cal-arrow { width:38px; height:38px; min-width:38px; min-height:38px; font-size:22px; line-height:1; border:1px solid var(--border); border-radius:var(--r-sm); color:var(--text-2); }
+.kege-cal-month { font-size:var(--fs-body); font-weight:700; font-family:var(--font-num); }
+.kege-cal-weekdays, .kege-cal-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; text-align:center; }
+.kege-cal-weekdays { margin-bottom:4px; font-size:var(--fs-cap); color:var(--text-3); font-weight:600; }
+.kege-cal-weekdays span:first-child { color:var(--accent); }
+.kege-cal-day { min-width:0; min-height:38px; height:38px; border-radius:var(--r-sm); font-size:var(--fs-small); font-family:var(--font-num); font-weight:600; color:var(--text); border:1px solid transparent; }
+.kege-cal-day:not(:disabled) { background:var(--surface-2); }
+.kege-cal-day:disabled { opacity:.32; color:var(--text-3); }
+.kege-cal-day.is-today-week:not([aria-selected="true"]) { border-color:var(--accent); color:var(--accent); }
+.kege-cal-day[aria-selected="true"] { background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:700; }
+.kege-cal-hint { margin-top:10px; font-size:var(--fs-cap); color:var(--text-3); text-align:center; }
+.kege-picker-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border); }
+.kege-picker-footer button { min-height:40px; height:40px; margin-top:0; padding:0 14px; font-size:var(--fs-small); }
 .custom-course-bar { margin-top:12px; }
 .add-course-btn { width:100%; margin-top:0; height:var(--tap); border-style:dashed; color:var(--text-2); font-size:var(--fs-small); }
 .custom-course-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
@@ -759,7 +798,7 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 :root[data-theme="bauhaus"] .day-pill[aria-pressed="true"] :is(.day-wd,.day-num) { color:var(--on-accent); }
 :root[data-theme="bauhaus"] .day-dots i { background:var(--text-3); }
 :root[data-theme="bauhaus"] .day-pill[aria-pressed="true"] .day-dots i { background:var(--on-accent); }
-:root[data-theme="bauhaus"] :is(.next-hero,.course,.empty-card,.gate-card,.drawing-title,.profile-card,.week-picker,.grade-summary,#timetable-settings,#custom-course-dialog,.logout-panel,.sheet-dialog,.exam-item,.grade-row,#settings-page #theme-options button,#settings-page #scheme-options button,.primary,.secondary) { border-width:2px; border-radius:0; }
+:root[data-theme="bauhaus"] :is(.next-hero,.course,.empty-card,.gate-card,.drawing-title,.profile-card,.week-picker,.grade-summary,#timetable-settings,#custom-course-dialog,.logout-panel,.sheet-dialog,.exam-item,.grade-row,#settings-page #theme-options button,#settings-page #scheme-options button,.primary,.secondary,.kege-picker-trigger,.kege-picker-dialog) { border-width:2px; border-radius:0; }
 :root[data-theme="bauhaus"] .next-hero { background:var(--bauhaus-yellow); color:#141414; border-color:var(--border); box-shadow:5px 5px 0 var(--border); }
 :root[data-theme="bauhaus"] .next-hero-badge { background:#141414; color:#FFFFFF; border-radius:0; }
 :root[data-theme="bauhaus"] .hero-dot { background:var(--bauhaus-yellow); border-radius:0; }
@@ -845,7 +884,7 @@ h2[tabindex="-1"]:focus-visible { outline:none; }
 @media print {
  :root:root { --bg:#fff; --surface:#fff; --surface-2:#fff; --text:#161A1A; --text-2:#475150; --text-3:#475150; --accent:#161A1A; --on-accent:#FFFFFF; --border:#63706D; --row-h:40px; color-scheme:light; }
  html, body { background:#fff!important; color:#161A1A; }
- .topbar, .day-strip, .week-nav button, .week-picker, #footer, .sheet, .grid-hint, .poem, .dock, #course-options, #timetable-settings, #custom-course-dialog, .custom-course-bar, .sheet-custom-actions, #exam-retry, .exam-edit, .exam-supplement, #grade-retry, .estimate, #stale-sync-banner { display:none!important; }
+ .topbar, .day-strip, .week-nav button, .week-picker, #footer, .sheet, .grid-hint, .poem, .dock, #course-options, #timetable-settings, #custom-course-dialog, .custom-course-bar, .sheet-custom-actions, #exam-retry, .exam-edit, .exam-supplement, #grade-retry, .estimate, #stale-sync-banner, .today-sync-btn { display:none!important; }
  #app { padding-bottom:0; }
  .week-nav #week-label { display:block!important; opacity:1; }
  .layout { display:block; padding:0; max-width:none; }

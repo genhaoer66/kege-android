@@ -208,3 +208,15 @@ class DockMarkupTest(unittest.TestCase):
                 for key in (picker, status):
                     self.assertIn(f"{page}-page", direct.ancestors[key])
         self.assertIn("grade-page", direct.ancestors["grade-freshness"])
+
+    def test_sync_button_is_in_today_header_not_course_menu(self):
+        for entry in ("web/index.html", "web/native/direct_login.html"):
+            with self.subTest(entry=entry):
+                markup = NavigationMarkup()
+                markup.feed((ROOT / entry).read_text(encoding="utf-8"))
+                tag, attrs = markup.by_id["menu-sync"]
+                self.assertEqual((tag, attrs["type"]), ("button", "button"))
+                self.assertIn("hidden", attrs)
+                self.assertNotIn("role", attrs)
+                self.assertIn("pane-today", markup.ancestors["menu-sync"])
+                self.assertNotIn("course-menu", markup.ancestors["menu-sync"])

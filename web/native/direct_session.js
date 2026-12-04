@@ -351,14 +351,40 @@ function createGradeApi(session, storage) {
         return value && {...value, stale: true};
       } catch (_) { return null; }
     },
+    hasCurrentGrades() {
+      const f = fresh.get(defaultGradeKey);
+      if (f) return f.rows.length > 0;
+      try {
+        const value = validate(JSON.parse(storage.loadGrades(defaultGradeKey) || "null"), defaultGradeKey);
+        return Boolean(value && value.rows.length > 0);
+      } catch (_) { return false; }
+    },
+    populatedTerms() {
+      const options = new Map();
+      for (const [key, value] of fresh.entries()) {
+        if (key !== defaultGradeKey && gradeId(key) && value?.rows?.length &&
+            typeof value.semesterLabel === "string" && gradeTermLabel.test(value.semesterLabel)) {
+          options.set(key, {id: key, label: value.semesterLabel});
+        }
+      }
+      try {
+        for (const {id, label} of JSON.parse(storage.listGradeSemesters() || "[]")) {
+          if (id === defaultGradeKey || !gradeId(id) || typeof label !== "string" || !gradeTermLabel.test(label) || options.has(id)) continue;
+          if (fresh.has(id)) continue;
+          const value = validate(JSON.parse(storage.loadGrades(id) || "null"), id);
+          if (value && value.rows.length > 0) options.set(id, {id, label});
+        }
+      } catch (_) { /* no usable local index */ }
+      return [...options.values()].sort(newestFirst);
+    },
     isUnpublished(key) { return unpublished.has(key); },
     unpublishedReason(key) { return unpublished.get(key) || null; },
     async syncHistory() {
       if (typeof session.historyGrades !== "function") return false;
       const res = await session.historyGrades();
       if (!res || res.code === gradeNotPublished || res.code === gradeEvaluationRequired) return false;
-      if (Array.isArray(res.older)) remote = res.older;
       if (!Array.isArray(res.termsData)) return false;
+      remote = res.termsData.map(({id, label}) => ({id, label})).sort(newestFirst);
       for (const entry of res.termsData) {
         fresh.delete(entry.id);
         unpublished.delete(entry.id);
@@ -551,6 +577,30 @@ function pickSemester(html, month) {
   const selected = latest.find((entry) => entry[3] === (month >= 2 && month <= 7 ? "2" : "1")) || latest[0];
   return selected && {id: selected[1], label: `${selected[2]} · 第 ${selected[3]} 学期`};
 }
+function extractSelectedSemesterId(html) {
+  if (typeof html !== "string" || !html) return null;
+  const source = stripComments(html);
+  const cal = /\.semesterCalendar\s*\(\s*\{[^}]*\bvalue\s*:\s*["']([0-9]{1,10})["']/.exec(source);
+  if (cal) return cal[1];
+  const input = /<input\b(?=[^>]*\bname\s*=\s*["']semester\.id["'])(?=[^>]*\bvalue\s*=\s*["']([0-9]{1,10})["'])[^>]*>/i.exec(source);
+  return input ? input[1] : null;
+}
+function expectedTermForDate(year, month) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return null;
+  if (month >= 2 && month <= 7) return {schoolYear: `${year - 1}-${year}`, term: "2"};
+  if (month === 1) return {schoolYear: `${year - 1}-${year}`, term: "1"};
+  return {schoolYear: `${year}-${year + 1}`, term: "1"};
+}
+function matchCachedSemester(selectedId, cachedList, year, month) {
+  if (!selectedId || !Array.isArray(cachedList)) return null;
+  const expected = expectedTermForDate(year, month);
+  if (!expected) return null;
+  const entry = cachedList.find((item) => String(item?.id || "") === String(selectedId));
+  const label = typeof entry?.label === "string" ? entry.label.trim() : "";
+  const m = /^(\d{4}-\d{4})\s*(?:[·・]\s*)?第\s*([12])\s*学期$/.exec(label);
+  if (!m || m[1] !== expected.schoolYear || m[2] !== expected.term) return null;
+  return {id: String(selectedId), label: `${m[1]} · 第 ${m[2]} 学期`};
+}
 function imageUrl(result) {
   const bytes = result.body;
   const prefix = (values) => values.every((v, i) => bytes[i] === v);
@@ -576,7 +626,7 @@ function classifyAuth(raw, hadCaptcha) {
 }
 
 class DirectSession {
-  constructor({request, authBase, eamsBase, beginRound, endRound, finishRound = endRound, beginExamRound, beginGradeRound, beginProfileRound, beginResumeRound, hasAuthSession, hasEamsSession, clearEamsCookies, clearAuthCookies, setPersistSession, crypto, month, now = Date.now}) {
+  constructor({request, authBase, eamsBase, beginRound, endRound, finishRound = endRound, beginExamRound, beginGradeRound, beginProfileRound, beginResumeRound, hasAuthSession, hasEamsSession, clearEamsCookies, clearAuthCookies, setPersistSession, cachedSemesters, crypto, month, year, now = Date.now}) {
     this.request = request;
     this.beginRound = beginRound;
     this.endRound = endRound;
@@ -590,6 +640,7 @@ class DirectSession {
     this.clearEamsCookies = clearEamsCookies;
     this.clearAuthCookies = clearAuthCookies;
     this.setPersistSession = setPersistSession;
+    this.cachedSemesters = cachedSemesters;
     this.persistRequested = false;
     this.homeProfile = null;
     this.auth = new URL(authBase);
@@ -598,10 +649,12 @@ class DirectSession {
     this.crypto = crypto;
     this.now = now;
     this.month = month || (() => Number(new Intl.DateTimeFormat("en", {timeZone: "Asia/Shanghai", month: "numeric"}).format(new Date())));
+    this.year = year || (() => Number(new Intl.DateTimeFormat("en", {timeZone: "Asia/Shanghai", year: "numeric"}).format(new Date())));
     this.active = false;
     this.trace = [];
     this.cachedProject = null;
     this.cachedTerms = {exam: null, grade: null};
+    this.lastTimetableTerm = null;
   }
 
   setPersist(enabled) {
@@ -619,6 +672,7 @@ class DirectSession {
     if (!retain) {
       this.cachedProject = null;
       this.cachedTerms = {exam: null, grade: null};
+      this.lastTimetableTerm = null;
     }
     if (this.active) (retain ? this.finishRound : this.endRound)();
     else if (!retain) this.endRound();
@@ -1257,11 +1311,25 @@ class DirectSession {
     const month = this.month();
     let term = pickSemester(page, month);
     if (!term) {
+      const selectedId = extractSelectedSemesterId(page);
+      if (selectedId) {
+        let cached = [];
+        try { cached = typeof this.cachedSemesters === "function" ? (this.cachedSemesters() || []) : []; }
+        catch (_) { cached = []; }
+        const candidates = [
+          ...(this.lastTimetableTerm ? [this.lastTimetableTerm] : []),
+          ...(Array.isArray(cached) ? cached : []),
+        ];
+        term = matchCachedSemester(selectedId, candidates, this.year(), month);
+      }
+    }
+    if (!term) {
       const tagId = /\bsemesterBar\d+Semester\b/.exec(page)?.[0];
       if (!tagId) error("SEMESTER", "未识别学期查询标识，未更新课表");
       term = pickSemester(await this.read("学期查询", "POST", "/dataQuery.action", form({tagId, dataType: "semesterCalendar", empty: "true"})), month);
     }
     if (!term) error("SEMESTER", "未识别当前学期，未更新课表");
+    this.lastTimetableTerm = term;
     const raw = await this.read("课表数据", "POST", "/courseTableForStd!courseTable.action",
       form({ignoreHead: "1", "setting.kind": "std", startWeek: "", "semester.id": term.id, ids}));
     const units = Number(/\bvar\s+unitCount\s*=\s*(\d+)\s*;/.exec(raw)?.[1]);
@@ -1314,6 +1382,6 @@ class DirectSession {
     return this.homeProfile || null;
   }
 }
-if (typeof module !== "undefined") module.exports = {DirectSession, createExamApi, parseExamBatches, createGradeApi, parseGradeSemester, parseGradeTerms, parseProjectValue};
+if (typeof module !== "undefined") module.exports = {DirectSession, createExamApi, parseExamBatches, createGradeApi, parseGradeSemester, parseGradeTerms, parseProjectValue, extractSelectedSemesterId, matchCachedSemester};
 else globalThis.KegeDirect = {DirectSession, createExamApi, parseExamBatches, createGradeApi, parseGradeSemester, parseGradeTerms, parseProjectValue};
 }());

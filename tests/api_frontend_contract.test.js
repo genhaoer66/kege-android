@@ -38,3 +38,21 @@ test("timetable footer labels the snapshot and does not promise a fixed automati
   assert.match(source, /虚构课表 · 非实际排课/);
   assert.doesNotMatch(source, /07:00 自动更新|footer-update/);
 });
+
+test("closeCourseDetails backs out of settings subpages before returning to course", function () {
+  const source = fs.readFileSync("web/app.js", "utf8");
+  const block = source.split("window.closeCourseDetails = function () {", 2)[1].split("};", 1)[0];
+  const subpageIndex = block.indexOf('state.section === "settings" && resetSettingsSubpage(true)');
+  const fallbackIndex = block.indexOf('return showSection("course", true);');
+  assert.ok(subpageIndex >= 0, "settings subpage back check must exist");
+  assert.ok(fallbackIndex > subpageIndex, "settings subpage back check must run before returning to course");
+});
+
+test("closeCourseDetails closes kege-picker-dialog before timetable-settings", function () {
+  const source = fs.readFileSync("web/app.js", "utf8");
+  const block = source.split("window.closeCourseDetails = function () {", 2)[1].split("};", 1)[0];
+  const pickerIndex = block.indexOf('$("kege-picker-dialog")');
+  const settingsIndex = block.indexOf('$("timetable-settings").open');
+  assert.ok(pickerIndex >= 0, "picker dialog close check must exist");
+  assert.ok(settingsIndex > pickerIndex, "picker dialog must close before timetable-settings");
+});

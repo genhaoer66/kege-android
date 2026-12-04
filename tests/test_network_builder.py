@@ -209,7 +209,7 @@ class DirectBuildTests(unittest.TestCase):
         self.assertNotRegex(bridge, r"\bnextRequest\b")
         self.assertRegex(bridge, r"\bprivate long nextAuth;")
         self.assertRegex(bridge, r"\bprivate long nextEams;")
-        self.assertRegex(bridge, r"\bMIN_REQUEST_INTERVAL_MS\s*=\s*1500;")
+        self.assertRegex(bridge, r"\bMIN_REQUEST_INTERVAL_MS\s*=\s*900;")
         self.assertRegex(bridge, r"\bMAX_REQUESTS\s*=\s*16;")
         self.assertRegex(
             bridge,
@@ -304,6 +304,23 @@ class DirectBuildTests(unittest.TestCase):
             self.assertIn(clause, bridge)
         self.assertNotIn("getCookie", bridge)
         self.assertNotIn("Set-Cookie", bridge)
+
+    def test_direct_dual_stack_executes_without_network(self):
+        dual_stack = (ROOT / "android/direct_app/src/com/kege/snut/DirectDualStack.java").read_text(encoding="utf-8")
+        self.assertIn("HttpsURLConnection.getDefaultHostnameVerifier()", dual_stack)
+        self.assertIn("defaultVerifier.verify(originalHost, session)", dual_stack)
+        self.assertIn("SNIHostName(originalHost)", dual_stack)
+        jdk = os.environ.get("JAVA_HOME")
+        suffix = ".exe" if os.name == "nt" else ""
+        def command(name):
+            return str(Path(jdk) / "bin" / (name + suffix)) if jdk else shutil.which(name)
+        if not all(tool and Path(tool).is_file() for tool in (command("java"), command("javac"))):
+            self.skipTest("JDK not available")
+        with tempfile.TemporaryDirectory() as directory:
+            source = ROOT / "android/direct_app/src/com/kege/snut/DirectDualStack.java"
+            harness = ROOT / "tests/fixtures/DirectDualStackTest.java"
+            subprocess.run([command("javac"), "--release", "8", "-d", directory, str(source), str(harness)], check=True)
+            subprocess.run([command("java"), "-cp", directory, "com.kege.snut.DirectDualStackTest"], check=True)
 
 
 if __name__ == "__main__":

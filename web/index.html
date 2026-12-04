@@ -59,14 +59,13 @@
 </div>
 <p id="semester-adjust-error" class="menu-estimate-error" role="alert" hidden>未能保存起始日，请重试。</p>
 </div>
-<button id="menu-sync" type="button" role="menuitem" tabindex="-1" hidden>同步课表</button>
 <button id="menu-week" type="button" role="menuitem" tabindex="-1">回到本周</button>
 </div></div></div></div></header>
 <section id="stale-sync-banner" class="estimate stale-banner" aria-label="数据更新提醒" hidden>
 <div class="estimate-line"><span id="stale-sync-text" role="status"></span><button id="stale-sync-goto" type="button">去重新登录</button></div>
 </section>
 <main id="course-layout" class="container layout">
-<section id="pane-today" role="tabpanel" aria-labelledby="tab-today" tabindex="0"><p id="today-date" class="date-line"></p><h2 id="today-title"></h2><div id="day-strip" class="day-strip" role="group" aria-label="切换星期" hidden></div><div id="today-hero" class="today-hero" hidden></div><div id="today-list"></div><div class="custom-course-bar"><button id="add-course-btn" type="button" class="secondary add-course-btn">＋ 添加课程</button></div><p id="poem" class="poem"></p></section>
+<section id="pane-today" role="tabpanel" aria-labelledby="tab-today" tabindex="0"><div class="today-head"><div class="today-head-copy"><p id="today-date" class="date-line"></p><h2 id="today-title"></h2></div><button id="menu-sync" type="button" class="secondary today-sync-btn" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>同步课表</span></button></div><div id="day-strip" class="day-strip" role="group" aria-label="切换星期" hidden></div><div id="today-hero" class="today-hero" hidden></div><div id="today-list"></div><div class="custom-course-bar"><button id="add-course-btn" type="button" class="secondary add-course-btn">＋ 添加课程</button></div><p id="poem" class="poem"></p></section>
 <section id="pane-week" role="tabpanel" aria-labelledby="tab-week" tabindex="0" hidden>
 <nav class="week-nav" aria-label="周次"><button id="week-prev" class="arrow" type="button" aria-label="上一周">‹</button><div class="week-center"><button id="week-label" type="button" title="选择周次" aria-expanded="false" aria-controls="week-picker"></button><button id="week-reset" type="button" hidden>回到本周</button></div><button id="week-next" class="arrow" type="button" aria-label="下一周">›</button></nav>
 <div id="week-picker" class="week-picker" role="region" aria-label="选择教学周" hidden><div id="week-picker-grid" class="week-picker-grid" role="group" aria-label="周次列表"></div></div>

@@ -15,18 +15,21 @@ import java.net.CookieHandler;
 import java.net.CookieManager;
 import java.net.CookiePolicy;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
+import javax.net.ssl.HttpsURLConnection;
 
 /** The direct APK's only network bridge. No generic headers, proxy, or redirect following. */
 public final class DirectNativeBridge {
     private static final int MAX_REQUESTS = 16;
-    private static final long MIN_REQUEST_INTERVAL_MS = 1500;
+    private static final long MIN_REQUEST_INTERVAL_MS = 900;
     private static final int BODY_LIMIT = 2 * 1024 * 1024;
     private static final long AUTH_COOKIE_TTL_MS = 7L * 24 * 60 * 60 * 1000L;
     private static final long EAMS_COOKIE_TTL_MS = 2L * 60 * 60 * 1000L;
@@ -232,7 +235,12 @@ public final class DirectNativeBridge {
         if (delay > 0) Thread.sleep(delay);
         count++;
         CookieManager cookies = auth ? authCookies : eamsCookies;
-        HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
+        InetAddress pinned = auth ? DirectDualStack.resolveFastest(uri.getHost(), uri.getPort() > 0 ? uri.getPort() : 443) : null;
+        URL targetUrl = pinned != null ? DirectDualStack.buildPinnedUrl(uri, pinned) : uri.toURL();
+        HttpURLConnection connection = (HttpURLConnection) targetUrl.openConnection(Proxy.NO_PROXY);
+        if (pinned != null && connection instanceof HttpsURLConnection) {
+            DirectDualStack.configureTlsForPinnedHost((HttpsURLConnection) connection, uri.getHost());
+        }
         int status = -1;
         try {
             connection.setInstanceFollowRedirects(false);
@@ -262,18 +270,25 @@ public final class DirectNativeBridge {
                 connection.setFixedLengthStreamingMode(bytes.length);
             }
             // Distinguish a timeout during explicit connection setup from subsequent I/O.
-            try { connection.connect(); }
-            catch (SocketTimeoutException ignored) { throw new DirectFailure.ConnectTimeout(); }
-            if (bytes != null) {
-                try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+            try {
+                try { connection.connect(); }
+                catch (SocketTimeoutException ignored) { throw new DirectFailure.ConnectTimeout(); }
+                if (bytes != null) {
+                    try (OutputStream out = connection.getOutputStream()) { out.write(bytes); }
+                }
+                status = connection.getResponseCode();
+                cookies.put(uri, connection.getHeaderFields());
+                JSONObject headers = new JSONObject();
+                headers.put("location", connection.getHeaderField("Location"));
+                headers.put("content-type", connection.getContentType());
+                return new JSONObject().put("status", status).put("headers", headers)
+                    .put("bodyBase64", Base64.encodeToString(read(connection, status), Base64.NO_WRAP));
+            } catch (Exception failure) {
+                if (pinned != null && !(failure instanceof DirectFailure.ResponseTooLarge)) {
+                    DirectDualStack.invalidate(uri.getHost());
+                }
+                throw failure;
             }
-            status = connection.getResponseCode();
-            cookies.put(uri, connection.getHeaderFields());
-            JSONObject headers = new JSONObject();
-            headers.put("location", connection.getHeaderField("Location"));
-            headers.put("content-type", connection.getContentType());
-            return new JSONObject().put("status", status).put("headers", headers)
-                .put("bodyBase64", Base64.encodeToString(read(connection, status), Base64.NO_WRAP));
         } finally {
             connection.disconnect();
             boolean ssoRedirect = !auth && "/eams/ssoLogin.action".equals(route) && (status == 301 || status == 302 || status == 303);
