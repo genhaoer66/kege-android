@@ -1900,3 +1900,180 @@ test("diagnostics stay hidden by default and toggle on/off via 5 version taps", 
   assert.equal(get("exam-round-status").textContent, "考试同步失败，已保留本机已有的考试安排。");
   assert.equal(get("update-status").textContent, "已隐藏脱敏诊断");
 });
+
+test("createExamApi persists remote exam terms across cold restarts and clears them on logout", async () => {
+  const current = examEntryPage("102", entry.replace('value="102"', 'selected value="102"'));
+  const ctx = examFlow([current, fixtureCalendar]);
+  await loginThenExam(ctx);
+  const saved = new Map();
+  let pointer;
+  const storage = {
+    saveExams(json, _time, id, isCurrent) { saved.set(id, json); if (isCurrent) pointer = id; return true; },
+    loadExams(id) { return saved.get(id === "current" ? pointer : id); },
+    listExamSemesters() { return JSON.stringify([...saved].map(([id, json]) => ({id, label: JSON.parse(json).semesterLabel}))); },
+    clearSnapshot() { saved.clear(); pointer = null; return true; }
+  };
+  const store = new Map();
+  const mockLocal = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+  };
+  const api = createExamApi(ctx.session, storage, mockLocal);
+  await api.refreshTerms();
+  assert.deepEqual(api.terms().map(t => t.id), ["101", "122"]);
+
+  // Cold restart with empty exams storage still preserves persisted past terms.
+  const reopened = createExamApi({}, storage, mockLocal);
+  assert.deepEqual(reopened.terms().map(t => t.id), ["101", "122"]);
+  const missing = await reopened.exams("101");
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.code, "EXAM_NOT_CACHED");
+
+  // Logout / clear wipes persisted terms as well.
+  assert.equal(reopened.clear(), true);
+  assert.deepEqual(reopened.terms(), []);
+  assert.equal(store.size, 0);
+});
+
+test("past exam round falls back to first batch option when selected attribute is omitted, still rejecting duplicates", async () => {
+  const noSelected = examEntryPage("102", entry);
+  const switched = examEntryPage("101", batchSelect("77701"));
+  const ctx = examFlow([noSelected, fixtureCalendar, projectFixture, switched, examTable]);
+  await loginThenExam(ctx);
+  const result = await ctx.session.exams("101");
+  assert.equal(result.semesterId, "101");
+  assert.equal(result.batches.length, 1);
+  assert.equal(ctx.requests.at(-2).body, "semester.id=101&examBatch.id=101&project.id=44123");
+
+  const dupSelected = examEntryPage("102", entry.replaceAll("<option ", "<option selected "));
+  const badCtx = examFlow([dupSelected, fixtureCalendar]);
+  await loginThenExam(badCtx);
+  await assert.rejects(badCtx.session.exams("101"), {code: "EXAM_PAGE"});
+});
+
+test("direct post-login refreshes exam terms, precaches up to 2 recent uncached past semesters, and auto-syncs uncached picks", async () => {
+  const vm = require("node:vm");
+  const {SessionError: DirectSessionError} = require("../web/native/session.js");
+  const nodes = new Map();
+  const listeners = new Map();
+  const makeNode = (id) => ({
+    id, hidden: true, disabled: false, value: id.endsWith("-picker") ? "current" : "", checked: false,
+    textContent: "", focused: false, inert: false, children: [],
+    attrs: new Map(), labels: [{}], classList: {}, dataset: {},
+    addEventListener(type, fn) { listeners.set(`${id}:${type}`, fn); },
+    replaceChildren(...items) { this.children = items; }, append() {}, focus() { this.focused = true; },
+    click() { if (typeof this.onclick === "function") this.onclick(); }, reset() { this.value = ""; },
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    removeAttribute(k) { this.attrs.delete(k); if (k === "src") delete this.src; },
+    hasAttribute(k) { return k === "src" ? typeof this.src === "string" : this.attrs.has(k); },
+  });
+  const get = (id) => {
+    if (!nodes.has(id)) nodes.set(id, makeNode(id));
+    return nodes.get(id);
+  };
+  const order = [];
+  const cachedExams = new Set(["current", "102"]);
+  const termList = [
+    {id: "103", label: "2026-2027 第 1 学期"},
+    {id: "102", label: "2025-2026 第 2 学期"},
+    {id: "101", label: "2025-2026 第 1 学期"},
+    {id: "100", label: "2024-2025 第 2 学期"},
+  ];
+  let termsLoaded = false;
+  let hasSession = true;
+  let examViewEnters = 0;
+  let examViewLeaves = 0;
+  const fakeSession = {
+    active: false, challenge: null, prepared: {fetchedAt: Date.now()}, authResult: null, trace: [],
+    diagnostic: () => "",
+    stop() { this.active = false; this.challenge = null; this.prepared = null; },
+    async prefetch() { return {}; },
+    async start() { return {snapshot: {updatedAt: "2026-12-14T08:00:00Z", semesterId: "104"}}; },
+  };
+  const hooks = {
+    KegeApi: {handle: () => ({status: 200})},
+    KegeAppReload: async () => { get("login").hidden = true; get("app").hidden = false; },
+    KegeSession: {SessionError: DirectSessionError},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../web/native/direct_app.js"), "utf8"), {
+    document: {getElementById: get, querySelector: () => null, documentElement: {contains: () => true}},
+    window: hooks,
+    Option: function (label, value) { Object.assign(this, {label, value}); },
+    NativeBridge: {
+      authBase: () => authBase, eamsBase: () => eamsBase, beginRound: () => true, endRound() {},
+      beginExamRound() {}, beginGradeRound() {}, finishRound() {},
+      hasSavedSession: () => hasSession,
+    },
+    NativeStorage: Object.assign(gradeStorage(), {
+      clearCredentials: () => true, loadCredentials: () => "", listSemesters: () => "[]",
+      saveSnapshot: () => true, saveCredentials: () => true,
+    }),
+    KegeDirect: {
+      DirectSession: function () { return fakeSession; },
+      createGradeApi: () => ({
+        terms: () => [], populatedTerms: () => [], hasCurrentGrades: () => false,
+        async refreshTerms() {}, async grades() { return null; },
+        isUnpublished: () => false, reset() {}, async sync() {},
+        async syncWithFallback() { return {reason: null}; },
+      }),
+      createExamApi: () => ({
+        terms: () => (termsLoaded ? termList : []),
+        async refreshTerms() { order.push("exam:terms"); termsLoaded = true; },
+        async exams(id) {
+          return cachedExams.has(id)
+            ? {status: 200, body: {updated_at: "2026-12-14T08:00:00Z", updated_ts: 1, batches: [{label: "期末", rows: []}]}}
+            : {status: 404, body: {code: "EXAM_NOT_CACHED"}};
+        },
+        clear: () => true,
+        markCached() {},
+        async sync(id) {
+          order.push(`exam:sync:${id}`);
+          cachedExams.add(id);
+        },
+      }),
+    },
+    KegeBridge: {createNativeRequest: () => async () => ({status: 200, body: ""})},
+    KegeExams: {createView: () => ({enter() { examViewEnters++; }, leave() { examViewLeaves++; }})},
+    KegeGrades: {createView: () => ({enter() {}, leave() {}})},
+    KegeApi: hooks.KegeApi, KegeSession: hooks.KegeSession,
+    setTimeout, clearTimeout,
+  });
+
+  // Initially no terms loaded: inline history button is visible.
+  assert.equal(get("exam-history-btn").hidden, false);
+
+  get("username").value = "20240001";
+  get("password").value = "secret";
+  await listeners.get("direct-form:submit")({preventDefault() {}});
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  // Post-login fetched exam terms and synced only the uncached term among the 2 most recent past semesters (103, skipping already-cached 102 and ignoring older 101/100).
+  assert.deepEqual(order, ["exam:sync:current", "exam:terms", "exam:sync:103"]);
+  assert.equal(get("exam-history-btn").hidden, true);
+  assert.deepEqual(get("exam-picker").children.map((o) => o.value), ["current", "103", "102", "101", "100"]);
+
+  // Switching to cached term 102 reads cache without syncing.
+  order.length = 0;
+  const beforeEnters = examViewEnters;
+  get("exam-picker").value = "102";
+  await get("exam-picker").onchange();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(order, []);
+  assert.equal(examViewEnters, beforeEnters + 1);
+
+  // Switching to uncached term 101 with an active session auto-syncs it.
+  get("exam-picker").value = "101";
+  await get("exam-picker").onchange();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(order, ["exam:sync:101"]);
+  assert.equal(examViewLeaves > 0, true);
+
+  // Switching to uncached term 100 without a saved session does not trigger network sync.
+  order.length = 0;
+  hasSession = false;
+  get("exam-picker").value = "100";
+  await get("exam-picker").onchange();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(order, []);
+});

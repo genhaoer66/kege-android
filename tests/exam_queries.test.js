@@ -143,3 +143,39 @@ test("duplicate or non-preview exams are not editable and storage failure does n
   assert.ok(store.save(key, null).error);
   assert.equal(store.get(key).room, "已保存");
 });
+
+test("createView uses custom onRetry handler and labels EXAM_NOT_CACHED retry action", async () => {
+  const {createView} = require("../web/data/exams.js");
+  const listeners = new Map();
+  const nodes = new Map();
+  const makeEl = (tag, cls, text) => ({
+    tag, className: cls || "", textContent: text || "", hidden: false, disabled: false,
+    children: [], attrs: new Map(),
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    appendChild(child) { this.children.push(child); return child; },
+    addEventListener(type, fn) { listeners.set(`${this.id}:${type}`, fn); },
+    focus() {},
+    remove() {},
+  });
+  const get = (id) => {
+    if (!nodes.has(id)) {
+      const el = makeEl("div");
+      el.id = id;
+      nodes.set(id, el);
+    }
+    return nodes.get(id);
+  };
+  globalThis.document = {createElement: (tag) => makeEl(tag)};
+  try {
+    let retryCalls = 0;
+    const view = createView(get, makeEl, async () => ({status: 404, body: {code: "EXAM_NOT_CACHED", error: "本机暂无缓存"}}),
+      () => null, true, {readOnly: true, onRetry: () => { retryCalls++; }});
+    await view.enter();
+    assert.equal(get("exam-retry").hidden, false);
+    assert.equal(get("exam-retry").textContent, "同步该学期考试");
+    listeners.get("exam-retry:click")();
+    assert.equal(retryCalls, 1);
+  } finally {
+    delete globalThis.document;
+  }
+});

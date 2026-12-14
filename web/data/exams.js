@@ -141,7 +141,7 @@
     };
   }
 
-  function createView($, node, request, getStorage, vps, {readOnly = false} = {}) {
+  function createView($, node, request, getStorage, vps, {readOnly = false, onRetry = null} = {}) {
     var term = $("exam-term"), batch = $("exam-batch"),
       output = $("exam-output"), message = $("exam-result-message"), list = $("exam-list"),
       retry = $("exam-retry"), filters = $("exam-filters"), status = $("exam-status");
@@ -270,12 +270,14 @@
       }
     }
     query = createLatestQuery(request, function (phase, value) {
-      if (phase === "loading") { showState("loading", "正在加载考试安排…"); return; }
+      if (phase === "loading") { retry.textContent = "重试"; showState("loading", "正在加载考试安排…"); return; }
       if (phase === "error") {
+        retry.textContent = typeof onRetry === "function" && value && value.code === "EXAM_NOT_CACHED" ? "同步该学期考试" : "重试";
         if (vps && value && value.error) { showState("error", value.error); return; }
         showState("error", catalogReady ? "暂时无法读取此组合的考试安排。" : "无法加载考试筛选选项。");
         return;
       }
+      retry.textContent = "重试";
       if (vps) {
         snapshot = value;
         batch.textContent = "";
@@ -284,7 +286,9 @@
           option.value = String(index);
           batch.appendChild(option);
         });
+        if (value.batches.length) batch.value = "0";
         filters.disabled = false;
+        if (typeof window !== "undefined" && typeof window.KegeSyncPickers === "function") window.KegeSyncPickers();
         renderBatch();
         return;
       }
@@ -328,7 +332,8 @@
     batch.addEventListener("change", vps ? renderBatch : refresh);
     retry.addEventListener("click", function () {
       $("exam-title").focus({preventScroll: true});
-      refresh();
+      if (typeof onRetry === "function") onRetry(retry);
+      else refresh();
     });
     return {
       enter: refresh,

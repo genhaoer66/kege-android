@@ -28,7 +28,7 @@ const session = new KegeDirect.DirectSession({request: async (options) => {
     try { return JSON.parse(storage.listSemesters?.() || "[]"); }
     catch (_) { return []; }
   }});
-const api = KegeDirect.createExamApi(session, storage);
+const api = KegeDirect.createExamApi(session, storage, globalThis.localStorage);
 const gradeApi = KegeDirect.createGradeApi(session, storage);
 const node = (tag, className, text) => {
   const element = document.createElement(tag);
@@ -41,7 +41,9 @@ function refreshExamTerms(selected = examPicker.value) {
   const terms = api.terms();
   examPicker.replaceChildren(new Option("学校默认学期", "current"),
     ...terms.map(({id, label}) => new Option(label, id)));
-  if (terms.some(({id}) => id === selected)) examPicker.value = selected;
+  examPicker.value = terms.some(({id}) => id === selected) ? selected : "current";
+  const historyBtn = $("exam-history-btn");
+  if (historyBtn) historyBtn.hidden = terms.length > 0;
   globalThis.KegeSyncPickers?.();
 }
 const DIAGNOSTIC_MODE_KEY = "kege.direct.diagnosticMode";
@@ -83,7 +85,10 @@ const examStatus = (message, diagnostic = "") => {
   }
   syncDiagnosticUI();
 };
-const examView = KegeExams.createView($, node, () => api.exams(examPicker.value), () => null, true, {readOnly: true});
+const examView = KegeExams.createView($, node, () => api.exams(examPicker.value), () => null, true, {
+  readOnly: true,
+  onRetry: (trigger) => { void handleExamSync(trigger); }
+});
 const gradePicker = $("grade-picker");
 const gradeView = KegeGrades.createView($, node, () => gradeApi.grades(gradePicker.value), {direct: true});
 function refreshGradeTerms(selected = gradePicker.value) {
@@ -264,6 +269,7 @@ function controls() {
   examPicker.disabled = gradePicker.disabled = busy;
   $("exam-terms").disabled = $("sync-exams").disabled = $("exam-refresh").disabled =
     $("sync-grades").disabled = $("grade-terms").disabled = $("grade-refresh").disabled = busy;
+  if ($("exam-history-btn")) $("exam-history-btn").disabled = busy;
   $("logout-button").disabled = $("relogin").disabled = $("menu-sync").disabled = busy;
   $("login-back").disabled = busy;
   $("cancel").hidden = !loginRound || loginRound.cancelled;
@@ -540,6 +546,7 @@ async function stopPrecache() {
   precacheTask.cancelled = true;
   try { await precacheTask.promise; } catch (_) {}
 }
+const EXAM_PRECACHE_LIMIT = 2;
 function startPostLoginFollowup({saved = true, credentialsSaved = true, reuseCachedProfile = true} = {}) {
   if (precacheTask || busy || !$("login").hidden) return null;
   const task = {cancelled: false, promise: null};
@@ -564,29 +571,52 @@ function startPostLoginFollowup({saved = true, credentialsSaved = true, reuseCac
       if (aborted()) return;
       if (saved && credentialsSaved) status("最新课表、考试和成绩已同步。");
       let historyDone = false;
-      if (typeof gradeApi.syncHistory === "function") {
-        try {
+      try {
+        if (typeof gradeApi.syncHistory === "function") {
           historyDone = Boolean(await gradeApi.syncHistory());
           if (historyDone) {
             refreshGradeTerms(gradePicker.value);
             if (!$("grade-page").hidden) await gradeView.enter();
           }
+        }
+        if (!historyDone && !aborted()) {
+          await gradeApi.refreshTerms();
+          if (aborted()) return;
+          const terms = gradeApi.terms();
+          refreshGradeTerms(gradePicker.value);
+          for (const term of terms) {
+            if (aborted()) break;
+            const cached = await gradeApi.grades(term.id);
+            if (cached || gradeApi.isUnpublished(term.id)) continue;
+            await gradeApi.sync(term.id);
+            refreshGradeTerms(gradePicker.value);
+            if (!$("grade-page").hidden && gradePicker.value === term.id) await gradeView.enter();
+          }
+        }
+      } catch (reason) {
+        if (stopsChain(reason)) return;
+      }
+      if (!aborted() && typeof api.refreshTerms === "function") {
+        try {
+          await api.refreshTerms();
+          if (aborted()) return;
+          refreshExamTerms(examPicker.value);
+          const examTerms = api.terms().slice(0, EXAM_PRECACHE_LIMIT);
+          for (const term of examTerms) {
+            if (aborted()) break;
+            const cached = await api.exams(term.id);
+            if (cached?.status === 200) continue;
+            if (aborted()) break;
+            try {
+              await api.sync(term.id);
+              refreshExamTerms(examPicker.value);
+              if (!$("exam-page").hidden && examPicker.value === term.id) await examView.enter();
+            } catch (reason) {
+              if (stopsChain(reason)) return;
+            }
+          }
         } catch (reason) {
           if (stopsChain(reason)) return;
-        }
-      }
-      if (!historyDone && !aborted()) {
-        await gradeApi.refreshTerms();
-        if (aborted()) return;
-        const terms = gradeApi.terms();
-        refreshGradeTerms(gradePicker.value);
-        for (const term of terms) {
-          if (aborted()) break;
-          const cached = await gradeApi.grades(term.id);
-          if (cached || gradeApi.isUnpublished(term.id)) continue;
-          await gradeApi.sync(term.id);
-          refreshGradeTerms(gradePicker.value);
-          if (!$("grade-page").hidden && gradePicker.value === term.id) await gradeView.enter();
         }
       }
     } catch (_) {
@@ -597,7 +627,29 @@ function startPostLoginFollowup({saved = true, credentialsSaved = true, reuseCac
   })();
   return task.promise;
 }
-examPicker.onchange = () => { examStatus(""); examView.enter(); };
+async function handleExamTermChange() {
+  const selected = examPicker.value;
+  examStatus("");
+  if (busy) return;
+  const cached = await api.exams(selected);
+  if (examPicker.value !== selected) return;
+  if (cached?.status === 200) {
+    await examView.enter();
+    return;
+  }
+  const hasSession = typeof native.hasSavedSession === "function"
+    ? Boolean(native.hasSavedSession())
+    : typeof native.hasEamsSession === "function"
+      ? Boolean(native.hasEamsSession())
+      : true;
+  if (!hasSession) {
+    await examView.enter();
+    return;
+  }
+  examView.leave();
+  await handleExamSync(examPicker, {skipIfCached: true});
+}
+examPicker.onchange = () => { void handleExamTermChange(); };
 async function runExamTerms(trigger) {
   if (busy) return;
   await stopPrecache();
@@ -609,7 +661,7 @@ async function runExamTerms(trigger) {
     await api.refreshTerms();
     refreshExamTerms();
     await examView.enter();
-    examStatus(api.terms().length ? "请选择往期学期。" : "学校未列出更早学期。");
+    examStatus(api.terms().length ? "已加载往期学期，请选择要查看的学期。" : "学校未列出更早学期。");
   } catch (reason) {
     examStatus(failureText(reason, reason instanceof KegeSession.SessionError ? reason.message : "无法获取往期学期，已保留本机已有的内容。"), session.diagnostic());
     if (reason?.code === "AUTH_REQUIRED") showSessionExpired(trigger);
@@ -619,6 +671,7 @@ async function runExamTerms(trigger) {
   }
 }
 $("exam-terms").onclick = function () { void runExamTerms(this); };
+if ($("exam-history-btn")) $("exam-history-btn").onclick = function () { void runExamTerms(this); };
 // Shared by the manual button and the post-login chain. Returns "ok", "stop" (rate limit / expired
 // session: do not keep calling the school) or "failed" (the next step may still run).
 const stopsChain = (reason) => ["RATE_LIMITED", "AUTH_REQUIRED", "SCHOOL_DB_ERROR"].includes(reason?.code);
@@ -642,13 +695,22 @@ async function syncExams(value, trigger = null) {
     if (!$("exam-page").hidden) await examView.enter();
   }
 }
-async function handleExamSync(trigger) {
+async function handleExamSync(trigger, {skipIfCached = false} = {}) {
   if (busy) return;
   await stopPrecache();
   if (busy || session.active) return;
+  const target = examPicker.value;
+  if (skipIfCached) {
+    const cached = await api.exams(target);
+    if (examPicker.value !== target) return;
+    if (cached?.status === 200) {
+      if (!$("exam-page").hidden) await examView.enter();
+      return;
+    }
+  }
   busy = true;
   controls();
-  try { await syncExams(examPicker.value, trigger); }
+  try { await syncExams(target, trigger); }
   finally { busy = false; controls(); }
 }
 $("sync-exams").onclick = function () { void handleExamSync(this); };
@@ -966,6 +1028,7 @@ window.KegeDirectLogout = () => {
     }, 250);
   }
 })();
+refreshExamTerms();
 syncDiagnosticUI();
 controls();
 })();

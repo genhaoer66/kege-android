@@ -398,7 +398,8 @@ function createGradeApi(session, storage) {
 }
 
 // An explicit sync is the only writer. The view reads the already validated snapshot.
-function createExamApi(session, storage) {
+const EXAM_TERMS_STORAGE_KEY = "kege.direct.examTerms.v1";
+function createExamApi(session, storage, local = null) {
   const fresh = new Map();
   let remote = null;
   function normalize(value, key) {
@@ -407,14 +408,44 @@ function createExamApi(session, storage) {
     if (key === defaultGradeKey) return result;
     return result && gradeTermLabel.test(value.semesterLabel) ? {...result, semesterLabel: value.semesterLabel} : null;
   }
+  function validTerms(list) {
+    if (!Array.isArray(list)) return [];
+    const options = new Map();
+    for (const item of list) {
+      const id = item?.id, label = item?.label;
+      if (gradeId(id) && typeof label === "string" && gradeTermLabel.test(label) && !options.has(id)) {
+        options.set(id, {id, label});
+      }
+    }
+    return [...options.values()].sort(newestFirst);
+  }
+  function cachedTerms() {
+    try { return validTerms(JSON.parse(storage.listExamSemesters() || "[]")); }
+    catch (_) { return []; }
+  }
+  function readPersistedTerms() {
+    try {
+      const raw = local?.getItem?.(EXAM_TERMS_STORAGE_KEY);
+      return raw ? validTerms(JSON.parse(raw)) : [];
+    } catch (_) { return []; }
+  }
+  function writePersistedTerms(list) {
+    try {
+      if (list.length) local?.setItem?.(EXAM_TERMS_STORAGE_KEY, JSON.stringify(list));
+      else local?.removeItem?.(EXAM_TERMS_STORAGE_KEY);
+    } catch (_) {}
+  }
+  function clearPersistedTerms() {
+    try { local?.removeItem?.(EXAM_TERMS_STORAGE_KEY); } catch (_) {}
+  }
   return {
-    async refreshTerms() { remote = await session.examTerms(); },
+    async refreshTerms() {
+      remote = validTerms(await session.examTerms());
+      writePersistedTerms(remote);
+    },
     terms() {
-      if (remote) return [...remote];
-      try {
-        return JSON.parse(storage.listExamSemesters() || "[]").filter(({id, label}) =>
-          gradeId(id) && typeof label === "string" && gradeTermLabel.test(label)).sort(newestFirst);
-      } catch (_) { return []; }
+      const primary = remote !== null ? remote : readPersistedTerms();
+      return validTerms([...primary, ...cachedTerms()]);
     },
     async sync(key = defaultGradeKey) {
       fresh.delete(key);
@@ -429,11 +460,12 @@ function createExamApi(session, storage) {
       let value;
       try { value = normalize(JSON.parse(storage.loadExams(key) || "null"), key); } catch (_) { /* invalid cache */ }
       return value ? {status: 200, body: {...value, stale: true}} :
-        {status: 404, body: {error: "本机暂无所选学期的考试缓存。请先同步课表登录，再同步考试。"}};
+        {status: 404, body: {code: "EXAM_NOT_CACHED", error: "本机暂无所选学期的考试缓存，请点击下方按钮或刷新同步。"}};
     },
     clear() {
       fresh.clear();
       remote = null;
+      clearPersistedTerms();
       return storage.clearSnapshot();
     },
     markCached() { fresh.clear(); }
@@ -1111,11 +1143,13 @@ class DirectSession {
         if (key === null) return [...older];
         term = older.find(item => item.id === key);
         if (!term) gradeListUnknown("semester_list_missing");
-        const selected = parseExamBatches(html, true).filter(item => item.selected);
-        if (selected.length !== 1) examUnknown();
+        const batchOptions = parseExamBatches(html, true);
+        const explicit = batchOptions.filter(item => item.selected);
+        if (explicit.length > 1) examUnknown();
+        const currentBatch = explicit[0] || batchOptions[0];
         const project = await this.project(page);
         const switched = await page("往期切换（考试）", examEntry, "entry",
-          form({"semester.id": term.id, "examBatch.id": selected[0].id, "project.id": project}));
+          form({"semester.id": term.id, "examBatch.id": currentBatch.id, "project.id": project}));
         semesterId = this.checkSwitch(switched, examEntry, term, true);
         options = parseExamBatches(switched);
       }

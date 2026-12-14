@@ -211,6 +211,8 @@ class DockMarkupTest(unittest.TestCase):
                 for key in (picker, status):
                     self.assertIn(f"{page}-page", direct.ancestors[key])
         self.assertIn("grade-page", direct.ancestors["grade-freshness"])
+        self.assertIn("exam-page", direct.ancestors["exam-history-btn"])
+        self.assertNotIn("exam-history-btn", offline.by_id)
 
     def test_sync_button_is_in_today_header_not_course_menu(self):
         for entry in ("web/index.html", "web/native/direct_login.html"):
